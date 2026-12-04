@@ -34,8 +34,8 @@ Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules, your preferences, reference sheets |
-| Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, project preferences, the component library; the design sheet and its `review.json` live beside the code (`design/` unless `project.yaml` says otherwise) |
-| Platform | `<platform folder>/.gusteau/` | for a product on several platforms, each platform's own tokens, sheet, review, preferences and library |
+| Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, project preferences; the design sheet and its `review.json` live beside the code (`design/` unless `project.yaml` says otherwise) |
+| Platform | `<platform folder>/.gusteau/` | for a product on several platforms, each platform's own tokens, sheet, review and preferences |
 
 Global sets the limits and the project picks the values. "Spacing sits on a 4px grid" is global; "spacing is 4, 8, 12, 20, 32" belongs to the project. When they disagree, the task request wins over the project, the project over global, and global over the built-in preset. A `hard` preference can't be overridden by a softer one.
 
@@ -48,13 +48,13 @@ gusteau check
 gusteau taste index.html
 ```
 
-`init` writes `.gusteau/` for the project: tokens (color, type, spacing, radius), a `DESIGN.md` with the goal and principles, a decision log and an empty library. The scales have a few steps, each with a job: five spaces (4, 8, 16, 24, 48), three radii and four type sizes. Each project gets its own values. A new project doesn't reuse an earlier one's accent or fonts. Fonts are picked for what the request and your global preferences ask for ("calm", "editorial", "a bakery"), and the reason goes into `DESIGN.md` and a proposed decision you can accept or change. Asking for room ("spacious", "breathing room", a landing page) adds two wider spacing steps (64, 96) and two larger type sizes. "A recipe box called Mise" names the project Mise; otherwise it takes the folder's name.
+`init` writes `.gusteau/` for the project: tokens (color, type, spacing, radius), a `DESIGN.md` with the goal and principles, and a decision log. The scales have a few steps, each with a job: five spaces (4, 8, 16, 24, 48), three radii and four type sizes. Each project gets its own values. A new project doesn't reuse an earlier one's accent or fonts. Fonts are picked for what the request and your global preferences ask for ("calm", "editorial", "a bakery"), and the reason goes into `DESIGN.md` and a proposed decision you can accept or change. Asking for room ("spacious", "breathing room", a landing page) adds two wider spacing steps (64, 96) and two larger type sizes. "A recipe box called Mise" names the project Mise; otherwise it takes the folder's name.
 
 Each project has a kind: `product` (the default, and what any project that never declared one is), `marketing` or `terminal`. `init` reads it from the request ("a TUI", "a landing page") or takes `--kind`; `gusteau kind terminal` changes it later. The kind decides which rules bend: a terminal app drops the web rules (body size, tap targets, font families, transitions, radius, the 4px grid), and a marketing page may use more color for atmosphere without `taste` calling it loud. A rule or preference can also list its own `kinds:`.
 
-`brief` prints what an agent should read before UI work. Your taste comes first, then this project's preferences, decisions, tokens and library, then what was tried and turned down, then the rules' limits in one line. Design basics an agent already knows stay in the primers.
+`brief` prints what an agent should read before UI work. Your taste comes first, then this project's preferences, decisions, tokens and components, then what was tried and turned down, then the rules' limits in one line. Design basics an agent already knows stay in the primers.
 
-`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue and Svelte. It also checks the component library for contradictions. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
+`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue and Svelte. With mycelium, it also reports components missing from the design sheet. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
 
 ```sh
 gusteau check --root ../app --tokens ../app/design/tokens.ts --limit 50
@@ -92,7 +92,7 @@ gusteau platform list
 gusteau brief --platform desktop
 ```
 
-A product that ships as a website, a desktop app and a mobile app gets one design per platform, never one merged design. Each platform is a folder with a `.gusteau/` of its own: its own tokens, design sheet, review and component library. By default that's its code's folder (`apps/<name>`, `packages/<name>` or `<name>`) if there is one, else `platforms/<name>`; `--code` names the code's folders when they live elsewhere. Its tokens carry the product's brand (colors, fonts, corners, motion) at the scale its form calls for:
+A product that ships as a website, a desktop app and a mobile app gets one design per platform, never one merged design. Each platform is a folder with a `.gusteau/` of its own: its own tokens, design sheet and review. By default that's its code's folder (`apps/<name>`, `packages/<name>` or `<name>`) if there is one, else `platforms/<name>`; `--code` names the code's folders when they live elsewhere. Its tokens carry the product's brand (colors, fonts, corners, motion) at the scale its form calls for:
 
 - **desktop:** a pointer and a keyboard, read up close. Body text at 13px on a tighter type ratio, denser space (4, 8, 12, 16, 32) and 28px controls. The rules bend to match: body at least 13px, click targets at least 24px.
 - **mobile:** fingers. Tap targets at least 44px, and `taste` renders the page at a phone's 390px width.
@@ -112,7 +112,7 @@ gusteau sheet serve
 
 Every front end gets a design sheet: one page with everything it is made of, smallest first. It starts with the tokens, read live from the stylesheet, then atoms, molecules, organisms, templates, and the pages themselves as live frames. Each item is the real component with sample data, drawn by the real stylesheet, so the sheet can't drift from the app. Under each one, the user picks a verdict ("Looks right", "Change it", "Discuss") and writes notes. They can paste or drop pictures into a note. The notes are kept in `design/review.json`, and the page polls it, so the agent's replies show up.
 
-`sheet init --stack react-bun` writes a `Design.tsx` to route at `/design`, its stylesheet, and the review endpoint (`review-handler.ts`, a few lines to mount in a Bun server). `--stack html` writes one HTML file instead, and `sheet serve` serves the project with the endpoint on 127.0.0.1:4747. With no endpoint at all, notes stay in the browser and a **Copy review** button hands them over. The sheet's own frame uses only the exported tokens. `init` notes where the sheet and its review file are in `.gusteau/project.yaml`. From then on, `check` reports library components that have no item on the sheet.
+`sheet init --stack react-bun` writes a `Design.tsx` to route at `/design`, its stylesheet, and the review endpoint (`review-handler.ts`, a few lines to mount in a Bun server). `--stack html` writes one HTML file instead, and `sheet serve` serves the project with the endpoint on 127.0.0.1:4747. With no endpoint at all, notes stay in the browser and a **Copy review** button hands them over. The sheet's own frame uses only the exported tokens. `init` notes where the sheet and its review file are in `.gusteau/project.yaml`. 
 
 ```sh
 gusteau review
@@ -161,15 +161,16 @@ gusteau ref save linear linear.md
 
 If there is no sheet yet, it prints `not found`. The agent researches that design, fills in the template and saves it. Next time it's there.
 
-## Component library
+## Components and mycelium
 
-```sh
-gusteau component add "primary button" --level atom --role "main action" --tokens bg=color.accent,radius=radius.md
-gusteau component search button
-gusteau component list --level molecule
-```
+gusteau's own component library is retired (0.4.0). [mycelium](https://github.com/justin06lee/mycelium) (`myc`) keeps a project's components: their code, where each sits on the design sheet, and the version the user approved. gusteau keeps the taste, the tokens and the review. When `myc` is on the PATH and the project has a `.mycelium/`:
 
-Components follow atomic design: atom, molecule, organism, template, page. Each records the tokens it uses and what it is built from.
+- `sheet init` points at `myc play` as the design sheet (noted as `sheetBy: mycelium` in `project.yaml`) instead of writing one. `myc play` shows every component live, and a component changed since its approval beside the approved version. Its verdicts and notes go to the same review file.
+- `review` adds what changed since the user approved it, with the files that changed. Keeping the new version is an approval, so it confirms the preferences the change was made for. Keeping the old one is `myc restore <slug>`.
+- `check` reports components in the code that aren't on the sheet, and ones on it with no level.
+- `brief` lists the sheet's components by level, and the ones that changed.
+
+Without mycelium, gusteau works as before with its own sheet templates.
 
 ## Primers
 
@@ -193,7 +194,7 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `platform_add`, `platform_list`, `sheet_init`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save`, `component_search`, `component_add` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `platform_add`, `platform_list`, `sheet_init`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 

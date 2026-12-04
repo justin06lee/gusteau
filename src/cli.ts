@@ -4,7 +4,6 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { compileBrief } from "./core/brief";
 import { check, type Report } from "./core/check";
-import { addComponent, LEVELS, loadComponents, searchComponents, type Level } from "./core/components";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection } from "./core/rejections";
@@ -39,14 +38,12 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau prefs [--scope project|global] [--all]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
-  gusteau component add <name> --level <level> [--role ..] [--uses a,b] [--tokens prop=path,..] [--files a,b] [--notes ..]
-  gusteau component search <words> [--level <level>] | component list [--level <level>]
   gusteau primer <name>
   gusteau agents
   gusteau mcp
 
   --platform <name> works on one of a product's platforms (web, desktop, mobile…): its own tokens, sheet,
-  review and library. At a product with platforms, check and review go through each of them.
+  and review. At a product with platforms, check and review go through each of them.
 `;
 
 const { values: o, positionals } = parseArgs({
@@ -57,7 +54,7 @@ const { values: o, positionals } = parseArgs({
     tried: { type: "string" }, said: { type: "string" },
     says: { type: "string" }, why: { type: "string" }, instead: { type: "string" }, scope: { type: "string" },
     strength: { type: "string" }, tags: { type: "string" }, "from-project": { type: "boolean" },
-    level: { type: "string" }, role: { type: "string" }, uses: { type: "string" }, files: { type: "string" }, notes: { type: "string" },
+    level: { type: "string" },
     format: { type: "string" }, out: { type: "string" }, width: { type: "string" },
     topic: { type: "string" }, item: { type: "string" }, quote: { type: "string" }, supports: { type: "string" }, against: { type: "string" },
     replaces: { type: "string" }, verdict: { type: "string" }, applied: { type: "string" }, stack: { type: "string" }, dir: { type: "string" }, port: { type: "string" }, all: { type: "boolean" },
@@ -73,7 +70,6 @@ try { root = resolveRoot(root, o.platform); } catch (e) { fail((e as Error).mess
 /** A product with platforms and none chosen: each platform, by name. */
 const each = () => (!o.platform && !platformOf(root) ? platformRoots(root) : []);
 const kind = (s?: string) => (s && !KINDS.includes(s as Kind) ? fail(`kind is one of ${KINDS.join(", ")}`) : (s as Kind | undefined));
-const level = (s?: string) => (s && !LEVELS.includes(s as Level) ? fail(`level is one of ${LEVELS.join(", ")}`) : (s as Level | undefined));
 
 const prefLine = (p: Pref) =>
   `${p.id}  ${p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
@@ -247,19 +243,9 @@ switch (cmd) {
     if (text) process.stdout.write(text); else { console.log("not found"); process.exit(1); }
     break;
   }
-  case "component": {
-    const [sub, ...rest] = args;
-    if (sub === "add") {
-      const name = rest.join(" ") || fail("component add <name> --level <level>");
-      const tokens = list(o.tokens) && Object.fromEntries(list(o.tokens)!.map((kv) => kv.split("=") as [string, string]));
-      const c = addComponent({ name, level: level(o.level) ?? fail("--level is required"), role: o.role, uses: list(o.uses), tokens, files: list(o.files), notes: o.notes }, root);
-      console.log(`added ${c.level}/${c.slug}`);
-    } else {
-      const cs = sub === "search" ? searchComponents(rest.join(" "), root, level(o.level)) : loadComponents(root).filter((c) => !o.level || c.level === o.level);
-      for (const c of cs) console.log(`${c.level.padEnd(8)} ${c.slug}${c.role ? `  ${c.role}` : ""}${c.uses?.length ? `  uses ${c.uses.join(", ")}` : ""}`);
-    }
-    break;
-  }
+  case "component":
+    // retired: mycelium keeps the components (their code, and where each sits on the design sheet)
+    fail("the component library moved to mycelium: myc search <words>, myc add <slug> <file#Symbol> --level <level>, myc sheet");
   case "primer": {
     const text = primer(args[0] ?? "");
     if (text) process.stdout.write(text); else fail(`primers: ${Object.keys(PRIMERS).join(", ")}`);

@@ -1,7 +1,7 @@
 import { join, relative } from "node:path";
-import { LEVELS, loadComponents } from "./components";
+import { LEVELS, mycSheet } from "./myc";
 import { FORM_NOTES, KIND_NOTES, loadForm, loadKind, rulesFor, type Kind } from "./kind";
-import { platformOf, platformRoots, productRoot } from "./project";
+import { loadProject, platformOf, platformRoots, productRoot } from "./project";
 import { parseDecisions, effectivePrefs, type Pref } from "./prefs";
 import { effectiveRejections, type Rejection } from "./rejections";
 import { DEFAULT_RULES, loadRules, type Rule } from "./rules";
@@ -53,7 +53,7 @@ function summarize(t: Tokens, kind: Kind): string {
 /**
  * The compact context an agent reads at task time: the user's taste first, then this project, then limits.
  * Nothing about other projects. On a platform (a product's website, desktop or mobile app) it is that
- * platform's brief: the product's taste and decisions, then the platform's own prefs, tokens and library.
+ * platform's brief: the product's taste and decisions, then the platform's own prefs, tokens and components.
  * At a product with platforms and no tokens of its own, it says which platforms there are.
  */
 export function compileBrief(root = process.cwd()): string {
@@ -67,7 +67,9 @@ export function compileBrief(root = process.cwd()): string {
   const { global, project, platform: own } = effectivePrefs(root, kind);
   const rejections = effectiveRejections(root, kind);
   const decisions = parseDecisions(readText(join(dir, "DECISIONS.md")) ?? "").filter((d) => /accept/i.test(d.status));
-  const components = loadComponents(root);
+  // the components are mycelium's, when it is here: by level, and which changed since the user approved them
+  const myc = mycSheet(root);
+  const components = myc?.items ?? [];
   const form = loadForm(root);
   const rules = rulesFor(loadRules(), kind, form);
   const waiting = Object.values(loadReview(root).items).filter((i) => {
@@ -83,7 +85,7 @@ export function compileBrief(root = process.cwd()): string {
   add("Goal", [
     ...(goal ? [goal] : []),
     `Kind: ${kind}. ${KIND_NOTES[kind]}`,
-    ...(platform && form ? [`Platform: ${platform}. ${FORM_NOTES[form]}${others.length ? ` The product also ships as ${others.map((p) => p.name).join(", ")}; each platform has its own tokens, design sheet and library.` : ""}`] : []),
+    ...(platform && form ? [`Platform: ${platform}. ${FORM_NOTES[form]}${others.length ? ` The product also ships as ${others.map((p) => p.name).join(", ")}; each platform has its own tokens and design sheet.` : ""}`] : []),
   ]);
   add("Taste", global.map(prefLine));
   const here = [
@@ -92,6 +94,7 @@ export function compileBrief(root = process.cwd()): string {
       const names = components.filter((c) => c.level === l).map((c) => c.name);
       return names.length ? [`- ${l}s: ${names.join(", ")}`] : [];
     }),
+    ...(components.some((c) => c.changed) ? [`- Changed since the user approved them: ${components.filter((c) => c.changed).map((c) => c.name).join(", ")}. \`gusteau review\` has what changed.`] : []),
   ];
   const shared = [...project.map(prefLine), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
   if (platform) {
@@ -101,7 +104,7 @@ export function compileBrief(root = process.cwd()): string {
   if (!platform && platforms.length)
     add("Platforms", [
       ...platforms.map((p) => `- ${p.name} (${p.form}): ${relative(root, p.root) || "."}`),
-      "- Each has its own tokens, design sheet, review and library. Work on one with `--platform <name>` (or from its folder): `gusteau brief --platform <name>`.",
+      "- Each has its own tokens, design sheet and review. Work on one with `--platform <name>` (or from its folder): `gusteau brief --platform <name>`.",
     ]);
   add("Tried and turned down", rejections.map(rejectionLine));
   const limits = rules.flatMap((r) => (LIMITS[r.id] && (r.min ?? r.max ?? r.step) != null ? [LIMITS[r.id]!(r)] : []));
@@ -114,10 +117,13 @@ export function compileBrief(root = process.cwd()): string {
     ...(waiting ? [`- ${waiting} item${waiting === 1 ? "" : "s"} on the design sheet ha${waiting === 1 ? "s" : "ve"} notes waiting: \`gusteau review\`.`] : []),
     !platform && platforms.length
       ? "- Each platform has its own design sheet (`gusteau sheet init --platform <name>`): the real components, a verdict and a thread per item. Change a platform's sheet with its code; never merge the platforms into one sheet."
-      : `- Every piece of UI is an item on the design sheet${sheet ? ` (${sheet})` : " (`gusteau sheet init` makes one)"}: the real component, its verdict and its thread. Change the sheet with the code.`,
+      : loadProject(root).sheetBy === "mycelium" || myc
+        ? "- The design sheet is mycelium's: `myc play` shows every component live with its verdict and thread, and the approved version beside one that changed. Every piece of UI goes on it: `myc add <slug> <file#Symbol> --level atom|molecule|organism|template|page`."
+        : `- Every piece of UI is an item on the design sheet${sheet ? ` (${sheet})` : " (`gusteau sheet init` makes one)"}: the real component, its verdict and its thread. Change the sheet with the code.`,
     "- `gusteau review` lists the user's new notes and verdicts. Act on them, answer each with `gusteau review reply <item> \"...\" --applied <pref ids>`, and record the taste in them in their words: `gusteau learn --says \"...\" --item <item> --quote \"...\" --topic <topic>`. When they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
     "- When the request names another company's or product's look, `gusteau ref <name>` returns its saved sheet; if there is none, research that design and save one with `gusteau ref save <name> <file>` (`gusteau ref template` prints the outline).",
-    "- `gusteau component search <words>` finds pieces already built; `gusteau component add` records a new one. `gusteau primer <name>` has the design basics.",
+    ...(myc ? ["- `myc search <words>` finds components already built; reuse one before making another."] : []),
+    "- `gusteau primer <name>` has the design basics.",
   ]);
   return out.join("\n") + "\n";
 }

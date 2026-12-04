@@ -5,12 +5,14 @@ import { globalHome, projectDir, readJson, readYaml, writeYaml } from "./store";
 /**
  * `.gusteau/project.yaml`: what kind of project this is, its name, and where its design sheet and review file live.
  * A product that ships on several platforms (a website, a desktop app, a mobile app) lists them under `platforms`,
- * each a folder with a `.gusteau/` of its own: its own tokens, sheet, review and library. A platform's
+ * each a folder with a `.gusteau/` of its own: its own tokens, sheet and review. A platform's
  * project.yaml names its `platform`, its `form` and the `product` it belongs to; `code` lists the folders its
  * code is in, when that isn't the platform's own folder.
  */
 export type ProjectConfig = {
   kind?: string; name?: string; review?: string; sheet?: string | string[];
+  /** Who draws the design sheet, when it isn't a file here: mycelium's `myc play`. */
+  sheetBy?: "mycelium";
   platforms?: Record<string, string>;
   platform?: string; form?: Form; product?: string; code?: string[];
 };
@@ -30,7 +32,8 @@ const path = (root?: string) => join(projectDir(root), "project.yaml");
 export const loadProject = (root?: string) => readYaml<ProjectConfig>(path(root), {});
 
 export function saveProject(patch: ProjectConfig, root?: string) {
-  writeYaml(path(root), { ...loadProject(root), ...patch });
+  // a key set to undefined is taken out
+  writeYaml(path(root), Object.fromEntries(Object.entries({ ...loadProject(root), ...patch }).filter(([, v]) => v !== undefined)));
   register(root);
 }
 

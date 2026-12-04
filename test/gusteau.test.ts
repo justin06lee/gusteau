@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { compileBrief } from "../src/core/brief";
 import { check, lint } from "../src/core/check";
 import { contrast, normalizeHex } from "../src/core/color";
-import { addComponent, componentFailures, loadComponents, searchComponents } from "../src/core/components";
 import { cssVars, exportTokens, typeNames } from "../src/core/export";
 import { initProject, nameFrom } from "../src/core/init";
 import { kindFrom, loadKind, rulesFor, saveKind } from "../src/core/kind";
@@ -330,29 +329,6 @@ describe("export", () => {
 
   test("type steps are named around the body size", () => {
     expect(typeNames({ body: 16, ratio: 1.25, scale: [10, 13, 16, 20, 25, 31, 39], leading: 1.6, leadingTight: 1.2 })).toEqual(["xs", "sm", "body", "md", "lg", "xl", "2xl"]);
-  });
-});
-
-describe("component library", () => {
-  test("search by level and words", () => {
-    const root = tmp();
-    addComponent({ name: "Primary Button", level: "atom", role: "button", tokens: { radius: "radius.md" } }, root);
-    addComponent({ name: "Search Bar", level: "molecule", uses: ["primary-button"] }, root);
-    expect(searchComponents("button", root).map((c) => c.slug)).toEqual(["primary-button", "search-bar"]);
-    expect(searchComponents("button", root, "atom").map((c) => c.slug)).toEqual(["primary-button"]);
-  });
-
-  test("contradictions are failures", () => {
-    const root = tmp();
-    const t = initProject(root, "a shop").tokens;
-    addComponent({ name: "Button", level: "atom", role: "button", tokens: { radius: "radius.md" } }, root);
-    addComponent({ name: "Ghost Button", level: "atom", role: "button", tokens: { radius: "radius.lg" } }, root);
-    addComponent({ name: "Card", level: "atom", uses: ["header-bar"] }, root);
-    addComponent({ name: "Header Bar", level: "organism", tokens: { gap: "space.nope" } }, root);
-    const rules = componentFailures(loadComponents(root), t, root).map((f) => f.message).join("\n");
-    expect(rules).toMatch(/radius/);
-    expect(rules).toMatch(/header-bar/);
-    expect(rules).toMatch(/space\.nope/);
   });
 });
 

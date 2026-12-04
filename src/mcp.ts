@@ -6,7 +6,6 @@ import { check } from "./core/check";
 import { exportTokens } from "./core/export";
 import { taste } from "./core/taste";
 import { loadTokens } from "./core/tokens";
-import { addComponent, LEVELS, searchComponents } from "./core/components";
 import { initProject } from "./core/init";
 import { KINDS } from "./core/kind";
 import { demote, isActive, loadPrefs, observe, promote } from "./core/prefs";
@@ -25,7 +24,7 @@ const platform = z.string().optional().describe("One of the product's platforms 
 const at = (a: { root?: string; platform?: string }) => resolveRoot(a.root ?? process.cwd(), a.platform);
 
 export function server(): McpServer {
-  const s = new McpServer({ name: "gusteau", version: "0.3.1" });
+  const s = new McpServer({ name: "gusteau", version: "0.4.0" });
 
   s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform } },
     async (a) => text(compileBrief(at(a))));
@@ -76,12 +75,6 @@ export function server(): McpServer {
     description: "Record something the user tried and turned down, in their words, with what they chose instead.",
     inputSchema: { root, platform, tried: z.string(), said: z.string().optional(), instead: z.string().optional(), scope: z.enum(["project", "global"]).optional() },
   }, async (a) => text(JSON.stringify(addRejection({ tried: a.tried, said: a.said, instead: a.instead, scope: a.scope ?? "project", source: "manual" }, at(a)))));
-  s.registerTool("component_search", { description: "Find pieces already in this project's component library.", inputSchema: { root, platform, query: z.string(), level: z.enum(LEVELS).optional() } },
-    async (a) => text(JSON.stringify(searchComponents(a.query, at(a), a.level), null, 2)));
-  s.registerTool("component_add", {
-    description: "Record a reusable piece in the component library.",
-    inputSchema: { root, platform, name: z.string(), level: z.enum(LEVELS), role: z.string().optional(), uses: z.array(z.string()).optional(), tokens: z.record(z.string(), z.string()).optional(), files: z.array(z.string()).optional(), notes: z.string().optional() },
-  }, async ({ root: r, platform: pl, ...c }) => text(JSON.stringify(addComponent(c, resolveRoot(r ?? process.cwd(), pl)))));
   s.registerTool("primer", { description: "A short design primer: elements, principles, typography, color, layout, ux.", inputSchema: { name: z.string() } },
     async (a) => text(primer(a.name) ?? "not found"));
   s.registerTool("platform_add", {

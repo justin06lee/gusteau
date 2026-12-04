@@ -6,6 +6,10 @@ components, the real stylesheet, and token values read as they stand.
 
 ## Where it lives
 
+- **The project has mycelium** (`myc` and a `.mycelium/`): the sheet is
+  `myc play`, the components mycelium keeps, each live. gusteau only notes it.
+  The rest of this file is for projects without mycelium.
+
 - **The app has a server, or a dev server with routes:** a route at `/design`
   in the app, plus the review endpoint mounted in its server. That's
   `gusteau sheet init --stack react-bun --dir <where pages live>`.
@@ -75,8 +79,9 @@ The user will click them.
 ## Keeping it true
 
 - A UI change and its sheet change go in the same commit.
-- New piece: `gusteau component add`, plus an item on the sheet.
-  `gusteau check` reports pieces missing from the sheet.
-- A piece removed from the app is removed from the sheet and the library.
+- New piece: with mycelium, `myc add <slug> <file#Symbol> --level <level>`
+  (`gusteau check` reports what isn't on the sheet yet). Without it, add an
+  item to the sheet.
+- A piece removed from the app is removed from the sheet (`myc remove <slug>`).
 - Never draw a picture of a component on the sheet. If the sheet and the app
   can differ, the sheet is lying.

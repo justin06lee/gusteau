@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileBrief } from "../src/core/brief";
 import { check } from "../src/core/check";
-import { addComponent } from "../src/core/components";
 import { initProject } from "../src/core/init";
 import { autoPromote, demote, effectivePrefs, learnFromProject, loadPrefs, observe, promote } from "../src/core/prefs";
 import { loadProject, saveProject } from "../src/core/project";
@@ -197,7 +196,7 @@ describe("sheet", () => {
   });
 
   for (const stack of ["react-bun", "html"] as const)
-    test(`${stack}: written to the tokens, and check knows what is missing from it`, async () => {
+    test(`${stack}: written to the tokens, and held to them`, async () => {
       const root = tmp();
       initProject(root, "a calm notes app called Quill");
       const s = initSheet(root, { stack });
@@ -211,10 +210,6 @@ describe("sheet", () => {
       expect(loadProject(root)).toMatchObject({ review: "design/review.json", sheet: stack === "react-bun" ? "design/Design.tsx" : "design/sheet.html" });
       expect(initSheet(root, { stack }).kept.length).toBeGreaterThan(0);
       // the sheet's own frame passes check: it is held to the same tokens
-      expect((await check({ root })).failures).toEqual([]);
-      addComponent({ name: "note row", level: "molecule" }, root);
-      expect((await check({ root })).failures).toEqual([expect.objectContaining({ rule: "sheet.coverage", message: 'the molecule "note row" isn\'t on the design sheet' })]);
-      writeFileSync(s.sheet, readFileSync(s.sheet, "utf8") + `\n<!-- "molecules-note-row" -->\n`);
       expect((await check({ root })).failures).toEqual([]);
       expect(compileBrief(root)).toContain(`on the design sheet (design/${stack === "react-bun" ? "Design.tsx" : "sheet.html"})`);
     });
