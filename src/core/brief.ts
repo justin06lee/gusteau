@@ -1,9 +1,11 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { LEVELS, loadComponents } from "./components";
 import { KIND_NOTES, loadKind, rulesFor, type Kind } from "./kind";
 import { parseDecisions, effectivePrefs, type Pref } from "./prefs";
 import { effectiveRejections, type Rejection } from "./rejections";
 import { DEFAULT_RULES, loadRules, type Rule } from "./rules";
+import { loadReview } from "./review";
+import { sheetFiles } from "./sheet";
 import { projectDir, readText } from "./store";
 import { loadTokens, type Tokens } from "./tokens";
 
@@ -58,6 +60,11 @@ export function compileBrief(root = process.cwd()): string {
   const decisions = parseDecisions(readText(join(dir, "DECISIONS.md")) ?? "").filter((d) => /accept/i.test(d.status));
   const components = loadComponents(root);
   const rules = rulesFor(loadRules(), kind);
+  const waiting = Object.values(loadReview(root).items).filter((i) => {
+    const t = i.thread ?? [];
+    return t.length && t[t.length - 1]!.author === "you";
+  }).length;
+  const sheet = sheetFiles(root).map((f) => relative(root, f)).join(", ");
   const out: string[] = ["# Design brief"];
   const add = (title: string, lines: string[]) => lines.length && out.push("", `## ${title}`, ...lines);
 
@@ -81,7 +88,9 @@ export function compileBrief(root = process.cwd()): string {
   ]);
   add("Tools", [
     "- `gusteau check` lists what's off; fix the top item and run it again until it passes. A value chosen on purpose (a brand logo's colors, an OG image's sizes) gets a `gusteau-ignore` comment on its line, or `gusteau-ignore-start` / `-end` around a block.",
-    "- When the user approves or corrects a design choice, record it in their words with `gusteau learn --says \"...\" --why \"...\"`; when they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
+    ...(waiting ? [`- ${waiting} item${waiting === 1 ? "" : "s"} on the design sheet ha${waiting === 1 ? "s" : "ve"} notes waiting: \`gusteau review\`.`] : []),
+    `- Every piece of UI is an item on the design sheet${sheet ? ` (${sheet})` : " (`gusteau sheet init` makes one)"}: the real component, its verdict and its thread. Change the sheet with the code.`,
+    "- `gusteau review` lists the user's new notes and verdicts. Act on them, answer each with `gusteau review reply <item> \"...\" --applied <pref ids>`, and record the taste in them in their words: `gusteau learn --says \"...\" --item <item> --quote \"...\" --topic <topic>`. When they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
     "- When the request names another company's or product's look, `gusteau ref <name>` returns its saved sheet; if there is none, research that design and save one with `gusteau ref save <name> <file>` (`gusteau ref template` prints the outline).",
     "- `gusteau component search <words>` finds pieces already built; `gusteau component add` records a new one. `gusteau primer <name>` has the design basics.",
   ]);

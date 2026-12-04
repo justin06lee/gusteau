@@ -10,7 +10,11 @@ goal.
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules (constraints), taste prefs, primers, reference sheets, internal history |
-| Project | `./.gusteau/` | project.yaml (kind), tokens (values), DESIGN.md, DECISIONS.md, review.json, prefs, rejections, component library |
+| Project | `./.gusteau/` | project.yaml (kind, name, where the sheet and review file are), tokens (values), DESIGN.md, DECISIONS.md, prefs, rejections, component library, review-seen.json |
+| Sheet | `design/` by default | the design sheet page, its stylesheet, review endpoint and `review.json`, beside the code |
+
+`~/.gusteau/projects.yaml` lists every project gusteau keeps taste for, so
+evidence is weighed across them.
 
 Global sets limits, the project picks values. "Spacing sits on a 4px grid" is
 global. "Spacing is 4, 8, 12, 20, 32" is the project's.
@@ -30,8 +34,29 @@ instead: Hover that tints the accent toward another color
 scope: global | project
 strength: hard | strong | lean
 tags: [color, interaction]
-source: review | decision | manual
+source: review | decision | manual | promoted
+topic: buttons.ghost          # area.idea, shared across projects
+evidence:                     # each time the user showed it
+  - { project: bakery, item: atoms-buttons, quote: "ghost ones feel better", at: 2026-11-17 }
+  - { project: bakery, item: atoms-buttons, verdict: approve, quote: Looks right, at: 2026-11-18 }
+  - { project: atlas, item: spec-shell, against: true, at: 2026-12-01 }
+status: active | superseded | demoted
+replacedBy: p-…               # when superseded by a change of mind
+from: [bakery, atlas]   # the projects whose agreement promoted it
 ```
+
+Strength follows the evidence: support is one per entry, less one per
+`against`; 2 (or strong words: hate, never, always) is strong, 4 is hard.
+`against` brings it back to what the evidence says. A project pref with no
+support left is superseded. Inactive prefs stay on file and out of the brief.
+
+Promotion: project prefs are grouped across known projects by topic (or the
+same words). A group held in 2+ projects, with no project whose own pref on it
+was turned down, becomes global (`source: promoted`) on its own. A global pref
+that 2+ projects went against (evidence `against`, or a project pref that
+`overrides` it) is demoted. A demoted pref stays down until `promote`. What the
+user says as general ("in general", "every project", "from now on") is recorded
+global at once.
 
 Both carry an optional `kinds: [product, marketing, terminal]`; left out, they
 apply to every kind.
@@ -63,7 +88,9 @@ A component (`.gusteau/components/<level>/<slug>.md`) has YAML front matter:
 
 ## Commands
 
-- `init` writes a project sheet from the global rules and the request. Value
+- `init` writes a project sheet from the global rules and the request. Scales
+  have a few steps: five spaces, three radii, four type sizes; room words add
+  two wider spaces and two display sizes. Value
   choices diverge from what earlier projects used; that happens in code, from
   internal history, and is never written into any prompt. Fonts come from a
   small catalog scored by traits the request and global prefs call for; the
@@ -75,13 +102,39 @@ A component (`.gusteau/components/<level>/<slug>.md`) has YAML front matter:
   rules' limits on one line (rules the user added, in full), tools.
 - `kind [<kind>]` prints or sets the project's kind.
 - `reject` records something tried and turned down.
-- `learn` records a preference, or reads review.json and DECISIONS.md. A
-  project preference seen in 2+ projects becomes a global candidate; it is
-  promoted only when the user confirms (`promote <id>`).
+- `learn` records taste as evidence (`--says` in the user's words, `--item`,
+  `--quote`, `--topic`; `--supports`, `--against`, `--replaces <id>`), prints
+  similar prefs, and reports what became or stopped being global. `--from-project`
+  reads DECISIONS.md (and review items with verdict `reject`).
+- `prefs` lists kept taste; `candidates` lists groups held back from global;
+  `promote <id>` and `demote <id>` move taste by hand.
+- `sheet init [--stack react-bun|html] [--dir design]` writes the design sheet
+  (a React page or one HTML file), its frame's stylesheet (tokens only), the
+  review endpoint, the exported tokens and an empty review file, and records
+  the sheet and review paths in project.yaml. `sheet serve` serves the project
+  and the endpoint on 127.0.0.1 for a sheet with no server.
+- `review` lists the user's notes after Claude's last reply and new verdicts,
+  marking thanks `[praise]` and stray keystrokes `[fragment]`. A verdict turned
+  to approve, or thanks not yet taken in, adds evidence to the prefs the item
+  was changed for (from its notes, or named with `reply --applied`).
+  `review show <item>`; `review reply <item> "<text>" [--applied ids]` answers
+  as Claude.
+
+The review file (`design/review.json`, or `review:` in project.yaml):
+
+```json
+{ "items": { "<id>": { "verdict": "approve" | "change" | "discuss" | null,
+  "thread": [{ "author": "you" | "claude", "text": "…", "at": "<ISO>", "images": ["shots/<file>"] }] } } }
+```
+
+The endpoint: GET and POST `/api/design/review` (`{ id, verdict?, text?, images? }`;
+pictures as data URLs, saved under `shots/` beside the file), GET
+`/api/design/shot?name=shots/<file>`.
 - `ref <name>` returns a saved reference sheet, or `not found`.
   `ref save <name> <file>` stores one written from the template.
 - `check` lints code for values that aren't tokens (CSS, JS/TS/JSX/TSX, QML,
-  HTML, Vue, Svelte), checks the component library for contradictions, and
+  HTML, Vue, Svelte), checks the component library for contradictions and for
+  components with no item on the design sheet (when one is set up), and
   reports failures ranked by severity plus where each rule is checked (code,
   tokens.json only, the rendered page via `taste`, unchecked). Exit code 1 when
   anything fails, so a loop can run until it passes.

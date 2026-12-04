@@ -67,17 +67,25 @@ describe("init and tokens", () => {
     }
   });
 
-  test("asking for room widens the space and type scales", () => {
-    const roomy = generateTokens("x", "a spacious landing page", loadRules(), tmp());
-    expect(roomy.space).toContain(96);
-    expect(roomy.space).toContain(128);
-    expect(roomy.type.scale).toHaveLength(8);
-    expect(validateTokens(roomy, loadRules())).toEqual([]);
-    expect(typeNames(roomy.type)).toContain("4xl");
+  test("a few steps by default; asking for room widens the space and type scales", () => {
     const plain = generateTokens("x", "a todo app", loadRules(), tmp());
-    expect(Math.max(...plain.space)).toBe(64);
+    expect(plain.space).toEqual([4, 8, 16, 24, 48]);
+    expect(plain.type.scale).toHaveLength(4);
+    expect(Object.keys(plain.radius)).toHaveLength(3);
+    const dense = generateTokens("x", "an admin dashboard", loadRules(), tmp());
+    expect(dense.space).toEqual([4, 8, 12, 16, 32]);
+    const roomy = generateTokens("x", "a spacious landing page", loadRules(), tmp());
+    expect(roomy.space).toContain(64);
+    expect(roomy.space).toContain(96);
+    expect(roomy.type.scale).toHaveLength(6);
+    expect(validateTokens(roomy, loadRules())).toEqual([]);
+    expect(typeNames(roomy.type)).toEqual(["sm", "body", "md", "lg", "xl", "2xl"]);
+    for (const req of ["a dark spacious admin dashboard", "a calm notes app"]) {
+      const t = generateTokens("x", req, loadRules(), tmp());
+      expect(new Set(t.space).size).toBe(t.space.length);
+    }
     // a global pref asks for room even when the request doesn't
-    expect(generateTokens("x", "a todo app", loadRules(), tmp(), "Breathing room").space).toContain(128);
+    expect(generateTokens("x", "a todo app", loadRules(), tmp(), "Breathing room").space).toContain(96);
   });
 
   test("fonts are chosen for a stated reason, and the reason is written down", () => {

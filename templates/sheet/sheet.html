@@ -1,0 +1,147 @@
+<!doctype html>
+<!-- The design sheet, written by `gusteau sheet init`: everything this front end is made of, smallest first:
+     tokens, atoms, molecules, organisms, templates and the pages themselves. Specimens are the real markup with the
+     real stylesheet (link it below); the tokens are read from the stylesheet as it stands, so the sheet cannot drift.
+     Each item takes a verdict and notes, kept in the review file through /api/design/review (`gusteau sheet serve`
+     runs one, or mount the handler in the app's server); the agent answers there and the page polls. With no
+     endpoint, notes stay in this browser and "Copy review" hands them over.
+     One <section class="d-item" data-item="<slug>"> per component, its id the library slug (`gusteau component
+     list`), so `gusteau check` can tell which are missing. When the UI changes, change this sheet with it. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>__NAME__ design sheet</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <!-- the app's own stylesheet, so specimens look as they do in the app -->
+  <!-- <link rel="stylesheet" href="../src/style.css" /> -->
+  <link rel="stylesheet" href="sheet.css" />
+</head>
+<body>
+<div class="design">
+  <header class="d-head">
+    <h1>__NAME__ design sheet</h1>
+    <p>Everything the app is made of, from its tokens to its pages, drawn by the real stylesheet. Give each a verdict or a note; Claude answers in the same thread.</p>
+    <nav>
+      <a href="#tokens">Tokens</a><a href="#atoms">Atoms</a><a href="#molecules">Molecules</a>
+      <a href="#organisms">Organisms</a><a href="#templates">Templates</a><a href="#pages">Pages</a>
+    </nav>
+    <p class="d-offline" hidden>No review endpoint: notes are kept in this browser. <button class="d-copy">Copy review</button></p>
+  </header>
+
+  <section class="d-level" id="tokens">
+    <h2>Tokens</h2>
+    <p>Every color, space, size, radius and duration the app may use. A value that is not here does not belong in a rule.</p>
+    <div class="d-items" data-tokens></div>
+  </section>
+
+  <section class="d-level" id="atoms">
+    <h2>Atoms</h2>
+    <p>The smallest working pieces: icons, controls, fields.</p>
+    <div class="d-items">
+      <!-- <section class="d-item" data-item="primary-button" data-title="Primary button" data-note="what it is and why it looks so">
+             <button class="button primary">Save</button>
+           </section> -->
+    </div>
+  </section>
+
+  <section class="d-level" id="molecules"><h2>Molecules</h2><p>Atoms put together into one thing that does one job.</p><div class="d-items"></div></section>
+  <section class="d-level" id="organisms"><h2>Organisms</h2><p>Sections of a page: molecules working together.</p><div class="d-items"></div></section>
+  <section class="d-level" id="templates"><h2>Templates</h2><p>The pages' skeletons, with their proportions.</p><div class="d-items"></div></section>
+  <section class="d-level" id="pages">
+    <h2>Pages</h2><p>The real pages, live.</p>
+    <div class="d-items">
+      <section class="d-item wide" data-item="pages-home" data-title="Home"><div class="d-page"><iframe src="../index.html" title="Home"></iframe></div></section>
+    </div>
+  </section>
+</div>
+
+<script>
+const API = "/api/design/review", KEPT = "design-review";
+let review = { items: {} }, online = true;
+const VERDICTS = [["approve", "Looks right"], ["change", "Change it"], ["discuss", "Discuss"]];
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+const shot = (src) => (src.startsWith("data:") ? src : `/api/design/shot?name=${encodeURIComponent(src)}`);
+
+async function load() {
+  try { const r = await fetch(API); if (!r.ok) throw 0; review = await r.json(); online = true; }
+  catch { online = false; review = JSON.parse(localStorage.getItem(KEPT) ?? '{"items":{}}'); }
+  document.querySelector(".d-offline").hidden = online;
+  draw();
+}
+async function say(id, change) {
+  if (online) {
+    const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, ...change }) }).catch(() => null);
+    if (r?.ok) { review = await r.json(); return draw(); }
+    online = false;
+  }
+  const item = (review.items[id] ??= { thread: [] });
+  if (change.verdict !== undefined) item.verdict = change.verdict;
+  if (change.text?.trim() || change.images?.length) item.thread.push({ author: "you", text: change.text?.trim() ?? "", at: new Date().toISOString(), images: change.images });
+  localStorage.setItem(KEPT, JSON.stringify(review));
+  draw();
+}
+document.querySelector(".d-copy").onclick = () => navigator.clipboard.writeText(
+  Object.entries(review.items).map(([id, t]) => [`## ${id}${t.verdict ? ` (${t.verdict})` : ""}`, ...t.thread.map((m) => `- ${m.author}: ${m.text}`)].join("\n")).join("\n\n"));
+
+// each item: its title and note above the specimen, the review under it
+function frame(sec) {
+  const spec = el("div", { className: "d-specimen" }, ...sec.childNodes);
+  const head = el("header", {}, el("h3", { textContent: sec.dataset.title ?? sec.dataset.item }), sec.dataset.note && el("p", { textContent: sec.dataset.note }));
+  sec.append(head, spec, el("div", { className: "d-review" }));
+}
+// the box is drawn once and kept, so a note being written survives the poll
+function box(sec) {
+  const id = sec.dataset.item, draft = `design-draft:${id}`, root = sec.querySelector(".d-review");
+  let pics = [];
+  const line = el("input", { className: "d-line", placeholder: "A note on this… (paste or drop a picture)", value: localStorage.getItem(draft) ?? "" });
+  const send = async () => { if (!line.value.trim() && !pics.length) return; const text = line.value; line.value = ""; localStorage.removeItem(draft); const images = pics; pics = []; await say(id, { text, images }); };
+  const add = (files) => [...files].filter((f) => f.type.startsWith("image/")).forEach((f) => { const r = new FileReader(); r.onload = () => (pics.push(String(r.result)), line.placeholder = `${pics.length} picture(s) to send`); r.readAsDataURL(f); });
+  line.oninput = () => (line.value ? localStorage.setItem(draft, line.value) : localStorage.removeItem(draft));
+  // (a handler property that returns false cancels the key, so these return nothing)
+  line.onkeydown = (e) => { if (e.key === "Enter") send(); };
+  line.onblur = () => { if (!pics.length) send(); };
+  line.onpaste = (e) => { if (e.clipboardData.files.length) (e.preventDefault(), add(e.clipboardData.files)); };
+  line.ondragover = (e) => (e.preventDefault(), line.classList.add("dropping"));
+  line.ondragleave = () => line.classList.remove("dropping");
+  line.ondrop = (e) => (e.preventDefault(), line.classList.remove("dropping"), add(e.dataTransfer.files));
+  root.append(el("div", { className: "d-verdicts" }), el("div", { className: "d-thread" }), line);
+}
+function draw() {
+  for (const sec of document.querySelectorAll("[data-item]")) {
+    const id = sec.dataset.item, item = review.items[id] ?? { thread: [] };
+    sec.querySelector(".d-verdicts").replaceChildren(...VERDICTS.map(([v, label]) =>
+      el("button", { textContent: label, className: item.verdict === v ? "on" : "", onclick: () => say(id, { verdict: item.verdict === v ? null : v }) })));
+    sec.querySelector(".d-thread").replaceChildren(...item.thread.map((m) => el("div", { className: `d-note ${m.author}` },
+      el("b", { textContent: m.author === "you" ? "You" : "Claude" }), m.text,
+      m.images?.length && el("div", { className: "d-note-pics" }, ...m.images.map((src) => el("img", { src: shot(src), onclick: () => open(shot(src)) }))))));
+  }
+}
+
+// the token level, from every custom property the stylesheets set on :root, read as it stands
+function tokens() {
+  const names = new Set();
+  for (const s of document.styleSheets) { let rules; try { rules = s.cssRules; } catch { continue; } for (const r of rules) if (r.selectorText && /(^|,)\s*:root\b/.test(r.selectorText)) for (const p of r.style) if (p.startsWith("--")) names.add(p); }
+  const all = [...names], value = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const token = (n, sample) => el("div", { className: "d-token" }, sample, el("code", { textContent: n }), el("span", { textContent: value(n) }));
+  const item = (id, title, re, sample, wide) => {
+    const sec = el("section", { className: `d-item${wide ? " wide" : ""}` }, ...all.filter((n) => re.test(n)).map((n) => token(n, sample?.(n))));
+    Object.assign(sec.dataset, { item: id, title });
+    return sec;
+  };
+  const i = (cls, style) => Object.assign(el("i", { className: cls }), { style });
+  document.querySelector("[data-tokens]").append(
+    item("tokens-color", "Color", /color|^--(bg|ink|tone|surface|muted|accent)/, (n) => i("d-swatch", `background: var(${n})`), true),
+    item("tokens-space", "Space", /space|^--s-/, (n) => i("d-bar", `width: var(${n})`)),
+    item("tokens-type", "Type", /type|^--t-/, (n) => Object.assign(el("span", { textContent: "The quick brown fox" }), { style: `font-size: var(${n})` })),
+    item("tokens-shape", "Shape", /radius|^--r-/, (n) => i("d-shape", `border-radius: var(${n})`)),
+    item("tokens-motion", "Motion and the rest", /duration|easing|leading|target|font/));
+}
+
+tokens();
+for (const sec of document.querySelectorAll("[data-item]")) (frame(sec), box(sec));
+load();
+setInterval(() => document.visibilityState === "visible" && load(), 5000);
+</script>
+</body>
+</html>

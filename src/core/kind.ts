@@ -1,6 +1,5 @@
-import { join } from "node:path";
+import { loadProject, saveProject } from "./project";
 import type { Rule } from "./rules";
-import { projectDir, readYaml, writeYaml } from "./store";
 
 /** What a project is decides which rules bend: its theme, not a global default. */
 export type Kind = "product" | "marketing" | "terminal";
@@ -23,16 +22,12 @@ export const appliesTo = (r: { id?: string; kinds?: Kind[] }, kind: Kind) =>
   r.kinds?.length ? r.kinds.includes(kind) : !BENDS[kind].includes(r.id ?? "");
 export const rulesFor = (rules: Rule[], kind: Kind) => rules.filter((r) => appliesTo(r, kind));
 
-const path = (root?: string) => join(projectDir(root), "project.yaml");
-
 /** The project's declared kind; projects that never declared one are products. */
 export function loadKind(root?: string): Kind {
-  const k = readYaml<{ kind?: string }>(path(root), {}).kind;
+  const k = loadProject(root).kind;
   return KINDS.includes(k as Kind) ? (k as Kind) : "product";
 }
-export function saveKind(kind: Kind, root?: string) {
-  writeYaml(path(root), { ...readYaml<object>(path(root), {}), kind });
-}
+export const saveKind = (kind: Kind, root?: string) => saveProject({ kind }, root);
 
 /** The kind a request implies: "a TUI for…" is a terminal app, "a landing page" is marketing. */
 export function kindFrom(request: string): Kind {

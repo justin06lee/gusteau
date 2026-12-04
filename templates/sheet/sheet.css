@@ -1,0 +1,34 @@
+/* The design sheet's own frame, written by `gusteau sheet init`. Only tokens (`gusteau export`): the sheet is held
+   to the same scale as what it shows. The specimens inside it use the project's real stylesheet. */
+.design { max-width: calc(var(--space-5) * 26); margin: 0 auto; padding: var(--space-5) var(--space-4); font-family: var(--font-body), system-ui, sans-serif; color: var(--color-text); background: var(--color-bg); line-height: var(--leading); }
+.design h1, .design h2, .design h3 { font-family: var(--font-heading), system-ui, sans-serif; line-height: var(--leading-tight); margin: 0; }
+.design h1 { font-size: var(--type-lg); }
+.design h2 { font-size: var(--type-md); margin-top: var(--space-5); }
+.design h3 { font-size: var(--type-body); }
+.design code { font-family: var(--font-mono), ui-monospace, monospace; font-size: var(--type-sm); }
+.d-head p, .d-level > p, .d-item header p { color: var(--color-muted); margin: var(--space-2) 0 0; font-size: var(--type-sm); }
+.d-head nav { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.d-head nav a { color: var(--color-text); padding: var(--space-1) var(--space-3); border-radius: var(--radius-lg); background: var(--color-surface); text-decoration: none; font-size: var(--type-sm); }
+.d-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-5) * 8), 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.d-item { background: var(--color-surface); border-radius: var(--radius-lg); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
+.d-item.wide { grid-column: 1 / -1; }
+.d-specimen { background: var(--color-bg); border-radius: var(--radius-md); padding: var(--space-3); display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.d-token { display: flex; align-items: center; gap: var(--space-2); font-size: var(--type-sm); min-width: calc(var(--space-5) * 4); }
+.d-token span { color: var(--color-muted); }
+.d-swatch { width: var(--space-4); height: var(--space-4); border-radius: var(--radius-sm); outline: 1px solid var(--color-border); }
+.d-bar { height: var(--space-2); background: var(--color-accent); border-radius: var(--radius-sm); }
+.d-shape { width: var(--space-5); height: var(--space-5); background: var(--color-surface); outline: 1px solid var(--color-border); }
+.d-page iframe { width: 200%; height: calc(var(--space-5) * 20); border: 0; transform: scale(0.5); transform-origin: 0 0; margin-bottom: calc(var(--space-5) * -10); }
+.d-review { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--type-sm); }
+.d-verdicts { display: flex; gap: var(--space-2); }
+.d-verdicts button, .d-copy { font: inherit; color: var(--color-text); background: transparent; border: 0; padding: var(--space-1) var(--space-3); border-radius: var(--radius-lg); cursor: pointer; transition: background-color var(--duration-fast) var(--easing); }
+.d-verdicts button:hover, .d-copy:hover { background: var(--color-border); }
+.d-verdicts button.on { background: var(--color-accent); color: var(--color-on-accent); }
+.d-note b { margin-right: var(--space-1); }
+.d-note.claude { color: var(--color-muted); }
+.d-note-pics { display: flex; gap: var(--space-2); margin-top: var(--space-1); }
+.d-note-pics img { height: calc(var(--space-5) + var(--space-4)); border-radius: var(--radius-sm); cursor: zoom-in; }
+.d-line { font: inherit; color: var(--color-text); background: var(--color-bg); border: 0; border-radius: var(--radius-lg); padding: var(--space-2) var(--space-3); outline: 1px solid transparent; }
+.d-line:focus-visible, .d-line.dropping { outline-color: var(--color-accent); }
+.d-offline { color: var(--color-muted); font-size: var(--type-sm); display: flex; gap: var(--space-2); align-items: center; }
+.d-offline[hidden] { display: none; }
