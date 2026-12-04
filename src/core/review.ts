@@ -94,13 +94,21 @@ export function reply(id: string, text: string, root = process.cwd(), applied: s
   return item;
 }
 
+/** When a note was written, in this machine's time: the file keeps UTC. */
+export function localTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(+d)) return iso;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 const clip = (s: string, n = 400) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 export function formatInbox(b: Inbox): string {
   const out: string[] = [];
   for (const i of b.items) {
     out.push(`## ${i.id}  ${i.verdict ?? "no verdict"}${"was" in i ? ` (was ${i.was ?? "none"})` : ""}${i.applied.length ? `  applied: ${i.applied.join(", ")}` : ""}`);
-    for (const n of i.notes) out.push(`- ${n.at.slice(0, 16).replace("T", " ")}${n.kind ? ` [${n.kind}]` : ""} ${clip(n.text)}${n.images?.length ? `  (pictures: ${n.images.join(", ")})` : ""}`);
+    for (const n of i.notes) out.push(`- ${localTime(n.at)}${n.kind ? ` [${n.kind}]` : ""} ${clip(n.text)}${n.images?.length ? `  (pictures: ${n.images.join(", ")})` : ""}`);
   }
   if (!b.items.length) out.push("nothing new on the sheet");
   for (const p of b.confirmed) out.push(`confirmed ${p.id} "${p.says}" (${p.strength})`);

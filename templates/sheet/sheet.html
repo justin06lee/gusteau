@@ -12,6 +12,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>__NAME__ design sheet</title>
+  <link rel="stylesheet" href="fonts.css" />
   <link rel="stylesheet" href="tokens.css" />
   <!-- the app's own stylesheet, so specimens look as they do in the app -->
   <!-- <link rel="stylesheet" href="../src/style.css" /> -->
@@ -123,7 +124,7 @@ function tokens() {
   const names = new Set();
   for (const s of document.styleSheets) { let rules; try { rules = s.cssRules; } catch { continue; } for (const r of rules) if (r.selectorText && /(^|,)\s*:root\b/.test(r.selectorText)) for (const p of r.style) if (p.startsWith("--")) names.add(p); }
   const all = [...names], value = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const token = (n, sample) => el("div", { className: "d-token" }, sample, el("code", { textContent: n }), el("span", { textContent: value(n) }));
+  const token = (n, sample) => el("div", { className: "d-token" }, sample, el("code", { textContent: n }), el("span", { className: "d-value", textContent: value(n) }));
   const item = (id, title, re, sample, wide) => {
     const sec = el("section", { className: `d-item${wide ? " wide" : ""}` }, ...all.filter((n) => re.test(n)).map((n) => token(n, sample?.(n))));
     Object.assign(sec.dataset, { item: id, title });
@@ -133,7 +134,7 @@ function tokens() {
   document.querySelector("[data-tokens]").append(
     item("tokens-color", "Color", /color|^--(bg|ink|tone|surface|muted|accent)/, (n) => i("d-swatch", `background: var(${n})`), true),
     item("tokens-space", "Space", /space|^--s-/, (n) => i("d-bar", `width: var(${n})`)),
-    item("tokens-type", "Type", /type|^--t-/, (n) => Object.assign(el("span", { textContent: "The quick brown fox" }), { style: `font-size: var(${n})` })),
+    item("tokens-type", "Type", /type|^--t-/, (n) => Object.assign(el("span", { className: "d-type", textContent: "The quick brown fox" }), { style: `font-size: var(${n})` }), true),
     item("tokens-shape", "Shape", /radius|^--r-/, (n) => i("d-shape", `border-radius: var(${n})`)),
     item("tokens-motion", "Motion and the rest", /duration|easing|leading|target|font/));
 }

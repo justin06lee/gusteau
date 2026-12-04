@@ -8,7 +8,7 @@ import { addComponent } from "../src/core/components";
 import { initProject } from "../src/core/init";
 import { autoPromote, demote, effectivePrefs, learnFromProject, loadPrefs, observe, promote } from "../src/core/prefs";
 import { loadProject, saveProject } from "../src/core/project";
-import { inbox, noteKind, reply, type Review } from "../src/core/review";
+import { inbox, localTime, noteKind, reply, type Review } from "../src/core/review";
 import { handleReview } from "../src/core/review-handler";
 import { initSheet } from "../src/core/sheet";
 
@@ -136,6 +136,12 @@ describe("review", () => {
     expect(compileBrief(root)).toContain("2 items on the design sheet have notes waiting");
   });
 
+  test("times are shown in this machine's time", () => {
+    const d = new Date("2026-12-04T05:51:00.000Z");
+    expect(localTime(d.toISOString())).toBe(`2026-12-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:51`);
+    expect(localTime("not a date")).toBe("not a date");
+  });
+
   test("thanks only when nothing follows it", () => {
     expect(noteKind("love this banner so much")).toBe("praise");
     expect(noteKind("Wonderful, genuinely great")).toBe("praise");
@@ -197,6 +203,11 @@ describe("sheet", () => {
       const s = initSheet(root, { stack });
       expect(existsSync(s.sheet)).toBe(true);
       expect(readFileSync(s.sheet, "utf8")).toContain("Quill design sheet");
+      // the sheet loads the fonts init chose, so it draws in them
+      const fonts = readFileSync(join(root, "design", "fonts.css"), "utf8");
+      const t = JSON.parse(readFileSync(join(root, ".gusteau", "tokens.json"), "utf8"));
+      expect(fonts).toContain(`family=${t.font.heading.replace(/ /g, "+")}`);
+      expect(readFileSync(s.sheet, "utf8")).toContain("fonts.css");
       expect(loadProject(root)).toMatchObject({ review: "design/review.json", sheet: stack === "react-bun" ? "design/Design.tsx" : "design/sheet.html" });
       expect(initSheet(root, { stack }).kept.length).toBeGreaterThan(0);
       // the sheet's own frame passes check: it is held to the same tokens

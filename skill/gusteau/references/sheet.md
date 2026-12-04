@@ -19,7 +19,6 @@ components, the real stylesheet, and token values read as they stand.
   (`src/core/review-handler.ts` in gusteau, also written to the project by
   `sheet init --stack react-bun`): GET and POST `/api/design/review`, and GET
   `/api/design/shot`.
-
 - **A product on several platforms:** one sheet per platform
   (`gusteau sheet init --platform <name>`), in that platform's folder. A
   desktop app built on web tech (Electron, Tauri) uses the React or HTML sheet

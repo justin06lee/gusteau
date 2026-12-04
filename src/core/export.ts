@@ -43,3 +43,17 @@ export function exportTokens(t: Tokens, format: Format): string {
     return `/* ${EXPORT_MARK} from .gusteau/tokens.json; edit the tokens, not this file */\n:root {\n${cssVars(t).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
   return `// ${EXPORT_MARK} from .gusteau/tokens.json; edit the tokens, not this file\nexport const tokens = ${JSON.stringify(t, null, 2)} as const;\n\nexport default tokens;\n`;
 }
+
+/** Families with one weight, which ask for none. */
+const SINGLE_WEIGHT = new Set(["Instrument Serif", "Young Serif"]);
+/** Families Google Fonts doesn't serve, and where they are served instead. */
+const ELSEWHERE: Record<string, string> = { "Commit Mono": "https://cdn.jsdelivr.net/npm/@fontsource/commit-mono@5/index.css" };
+
+/**
+ * A stylesheet that loads the tokens' fonts, so a page (the design sheet first of all) draws in them rather than
+ * the system's. Kept apart from the exported tokens: an app may host its fonts itself.
+ */
+export function fontsCss(font: Tokens["font"]): string {
+  const url = (name: string) => ELSEWHERE[name] ?? `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, "+")}${SINGLE_WEIGHT.has(name) ? "" : ":wght@400;600;700"}&display=swap`;
+  return `/* ${EXPORT_MARK}: loads the tokens' fonts (${[...new Set(Object.values(font))].join(", ")}) */\n${[...new Set(Object.values(font))].map((n) => `@import url("${url(n)}");`).join("\n")}\n`;
+}
