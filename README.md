@@ -27,7 +27,7 @@ Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `
 
 ## The skill
 
-`skill/gusteau` is an agent skill (a `SKILL.md` any bmo-supported harness can load). It fires whenever an agent builds or changes a front end. The agent reads `gusteau review` and `gusteau brief` first, then builds to the tokens. It keeps a design sheet of every piece in step with the code, runs `check` and `taste`, answers the user's notes on the sheet, and records the taste in those notes. `make` installs it; elsewhere, `bmo add justin06lee/gusteau/skill/gusteau`.
+`skill/gusteau` is an agent skill (a `SKILL.md` any bmo-supported harness can load). It fires whenever an agent builds or changes a front end. The agent reads `gusteau review` and `gusteau brief` first, then builds to the tokens. It keeps a design sheet of every piece in step with the code, runs `check` and `taste`, answers the user's notes on the sheet, and records the taste in those notes. `make` installs it; elsewhere, `bmo add justin06lee/gusteau` (bmo finds the skill in the repo; `bmo update gusteau` follows it).
 
 ## Two layers
 

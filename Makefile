@@ -16,7 +16,7 @@ install:
 
 # the agent skill (skill/gusteau), into the global skills of the default harness, through bmo
 skill:
-	@if command -v bmo >/dev/null; then bmo add ./skill/gusteau --force --yes; \
+	@if command -v bmo >/dev/null; then bmo add $(CURDIR)/skill/gusteau --force --yes; \
 	else echo "bmo not found, so the skill was not installed: go install github.com/justin06lee/bmo@latest, then make skill"; fi
 
 update: clean
