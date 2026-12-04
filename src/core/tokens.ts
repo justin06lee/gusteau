@@ -16,23 +16,31 @@ export type Tokens = {
 
 type Mood = { hues: [number, number]; dark: boolean; shape: "sharp" | "neutral" | "round"; serif: boolean; dense: boolean; roomy: boolean };
 
-const has = (text: string, words: string[]) => words.some((w) => new RegExp(`\\b${w}`, "i").test(text));
+/**
+ * A listed word as a pattern: the word itself or its plural ("kid", "kids"), never a longer word that starts
+ * with it ("booking" isn't "book", "software" isn't "soft"). A stem marked with `*` takes any ending:
+ * "financ*" is finance, financial, fintech's "financ"…
+ */
+const wordRe = (w: string) => new RegExp(w.endsWith("*") ? `\\b${w.slice(0, -1)}\\w*` : `\\b${w}(?:s|es)?\\b`, "i");
+/** The word in the text a listed word matched, as it is written there. */
+const found = (text: string, w: string) => text.match(wordRe(w))?.[0];
+const has = (text: string, words: string[]) => words.some((w) => wordRe(w).test(text));
 
 /** Read a mood from the user's own words. Unknown words leave the neutral defaults. */
 export function readMood(request: string): Mood {
   const hues: [number, number] =
-    has(request, ["warm", "cozy", "food", "playful", "fun", "energ", "bakery", "coffee"]) ? [8, 48]
-    : has(request, ["nature", "eco", "green", "garden", "health", "plant"]) ? [90, 165]
-    : has(request, ["calm", "trust", "financ", "bank", "focus", "professional", "medical"]) ? [185, 250]
+    has(request, ["warm", "cozy", "food", "playful", "fun", "energ*", "bakery", "coffee"]) ? [8, 48]
+    : has(request, ["nature", "eco", "green", "garden", "health*", "plant"]) ? [90, 165]
+    : has(request, ["calm", "trust*", "financ*", "bank*", "focus", "professional", "medical"]) ? [185, 250]
     : [0, 359];
   return {
     hues,
     dark: has(request, ["dark", "night", "terminal", "moody", "cinema", "hacker"]),
-    shape: has(request, ["friendly", "playful", "soft", "round", "kid", "bubbl"]) ? "round"
-      : has(request, ["serious", "precise", "editorial", "brutal", "technical", "minimal", "swiss"]) ? "sharp" : "neutral",
-    serif: has(request, ["editorial", "magazine", "blog", "literary", "elegant", "luxury", "book", "journal"]),
+    shape: has(request, ["friendly", "playful", "soft", "round", "kid", "bubbl*"]) ? "round"
+      : has(request, ["serious", "precise", "editorial", "brutal*", "technical", "minimal*", "swiss"]) ? "sharp" : "neutral",
+    serif: has(request, ["editorial", "magazine", "blog*", "literary", "elegant", "luxury", "book", "journal"]),
     dense: has(request, ["dense", "dashboard", "data", "admin", "tool", "spreadsheet", "ide"]),
-    roomy: has(request, ["breath", "room", "airy", "generous", "spacious", "whitespace", "white space", "landing", "editorial", "portfolio"]),
+    roomy: has(request, ["breath*", "room", "roomy", "airy", "generous", "spacious", "whitespace", "white space", "landing", "editorial", "portfolio"]),
   };
 }
 
@@ -68,26 +76,26 @@ export const FONTS: Font[] = [
   { name: "Martian Mono", kind: "mono", traits: ["geometric", "playful"] },
 ];
 
-/** The words in a request or a preference that call for each trait. */
+/** The words in a request or a preference that call for each trait: whole words, or stems marked `*`. */
 const TRAIT_WORDS: Record<string, string[]> = {
-  technical: ["technical", "develop", "code", "terminal", "dashboard", "data", "api", "engineer", "admin", "ide", "devtool"],
+  technical: ["technical", "develop*", "code", "coding", "coder", "terminal", "dashboard", "data", "api", "engineer*", "admin", "ide", "devtool"],
   interface: ["tool", "settings", "form", "interface"], // not "app": nearly every request says it
-  calm: ["calm", "focus", "notes", "meditat", "journal", "wellness", "restrain", "confiden", "breath"],
-  quiet: ["quiet", "subtle", "understat", "minimal", "restrain", "confiden"],
-  minimal: ["minimal", "simple", "clean"],
+  calm: ["calm", "focus", "notes", "meditat*", "journal", "wellness", "restrain*", "confiden*", "breath*"],
+  quiet: ["quiet", "subtle", "understat*", "minimal*", "restrain*", "confiden*"],
+  minimal: ["minimal*", "simple", "clean"],
   plain: ["plain", "simple", "government", "civic", "form"],
-  trust: ["bank", "financ", "trust", "health", "medical", "insur", "legal", "civic", "government"],
+  trust: ["bank*", "financ*", "trust*", "health*", "medical", "insur*", "legal", "civic", "government"],
   serious: ["serious", "precise", "professional", "enterprise", "research"],
-  editorial: ["editorial", "magazine", "blog", "article", "story", "essay", "publication"],
-  news: ["news", "press", "report"],
-  reading: ["read", "book", "longform", "long-form", "docs", "documentation", "article", "essay", "writing"],
+  editorial: ["editorial", "magazine", "blog*", "article", "story", "stories", "essay", "publication"],
+  news: ["news", "press", "report", "reporting"],
+  reading: ["read", "reading", "reader", "book", "longform", "long-form", "docs", "documentation", "article", "essay", "writing"],
   book: ["book", "library", "novel"],
   literary: ["literary", "poetry", "poem", "writer", "author"],
-  elegant: ["elegant", "luxury", "fashion", "premium", "boutique", "wedding", "jewel"],
+  elegant: ["elegant", "luxury", "fashion", "premium", "boutique", "wedding", "jewel*"],
   refined: ["refined", "elegant", "premium", "portfolio", "studio", "gallery"],
-  warm: ["warm", "cozy", "food", "bakery", "coffee", "recipe", "cook", "restaurant", "kitchen", "cafe"],
+  warm: ["warm", "cozy", "food", "bakery", "coffee", "recipe", "cook", "cooking", "restaurant", "kitchen", "cafe"],
   friendly: ["friendly", "family", "community", "social", "kid", "approachable"],
-  playful: ["playful", "fun", "game", "kid", "toy"],
+  playful: ["playful", "fun", "game", "gaming", "kid", "toy"],
   soft: ["soft", "gentle", "baby", "pet"],
   humanist: ["human", "personal", "wellness", "care", "therapy"],
   geometric: ["geometric", "startup", "saas", "launch"],
@@ -96,11 +104,11 @@ const TRAIT_WORDS: Record<string, string[]> = {
   neutral: [],
 };
 
-/** The traits a text calls for, and the words that called them. */
+/** The traits a text calls for, and the words in it that called them. */
 export function traitsIn(text: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const [trait, words] of Object.entries(TRAIT_WORDS)) {
-    const hit = words.filter((w) => new RegExp(`\\b${w}`, "i").test(text));
+    const hit = [...new Set(words.map((w) => found(text, w)?.toLowerCase()).filter((w): w is string => !!w))];
     if (hit.length) out.set(trait, hit);
   }
   return out;

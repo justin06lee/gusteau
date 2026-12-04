@@ -14,7 +14,7 @@ import { addRejection, loadRejections } from "../src/core/rejections";
 import { quickChecks } from "../src/core/primers";
 import { lookupRef, saveRef } from "../src/core/refs";
 import { loadRules } from "../src/core/rules";
-import { FONTS, generateTokens, loadTokens, validateTokens } from "../src/core/tokens";
+import { FONTS, generateTokens, loadTokens, readMood, traitsIn, validateTokens } from "../src/core/tokens";
 import { render, scoreTaste, type Metrics } from "../src/core/taste";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "gusteau-"));
@@ -96,6 +96,17 @@ describe("init and tokens", () => {
     expect(readFileSync(join(root, ".gusteau", "DESIGN.md"), "utf8")).toContain(fonts);
     const d = parseDecisions(readFileSync(join(root, ".gusteau", "DECISIONS.md"), "utf8"));
     expect(d).toEqual([expect.objectContaining({ id: "d-fonts", status: "proposed" })]);
+  });
+
+  test("words match whole: a booking app isn't a book, software isn't soft", () => {
+    const { tokens, fonts } = initProject(tmp(), "a booking app for a small climbing gym");
+    expect(FONTS.find((f) => f.name === tokens.font.heading)?.kind).toBe("sans");
+    expect(fonts).not.toContain('"book"');
+    for (const t of ["a ready-made functional toolbar with air", "software for a fair"]) expect([...traitsIn(t).keys()]).toEqual([]);
+    expect(traitsIn("a reading app for book lovers").get("reading")).toEqual(["reading", "book"]);
+    expect(traitsIn("banking and financial tools").get("trust")).toEqual(["banking", "financial"]);
+    expect(readMood("an editorial magazine").serif).toBe(true);
+    expect(readMood("a booking app").serif).toBe(false);
   });
 
   test("the project is named from the request before the folder", () => {

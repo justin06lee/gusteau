@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { Component } from "./components";
-import { exportTokens } from "./export";
+import { exportTokens, fontsCss } from "./export";
 import { loadProject, platformOf, platformRoots, projectName, reviewPath, saveProject } from "./project";
 import { handleReview } from "./review-handler";
 import { readText, writeJson, writeText } from "./store";
@@ -35,7 +35,7 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
       ? [["Design.tsx", designTsx], ["review-handler.ts", handlerSource]] as [string, string][]
       : [["sheet.html", sheetHtml as unknown as string]] as [string, string][]),
     ["sheet.css", sheetCss],
-    ...(tokens ? [["tokens.css", exportTokens(tokens, "css")]] as [string, string][] : []),
+    ...(tokens ? [["tokens.css", exportTokens(tokens, "css")], ["fonts.css", fontsCss(tokens.font)]] as [string, string][] : []),
   ];
   const wrote: string[] = [], kept: string[] = [];
   for (const [file, text] of files) {

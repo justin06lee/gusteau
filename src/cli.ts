@@ -11,7 +11,7 @@ import { addRejection } from "./core/rejections";
 import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, support, type Pref, type Scope, type Strength } from "./core/prefs";
 import { FORMS, platformOf, platformRoots, resolveRoot, reviewPath, type Form } from "./core/project";
 import { addPlatform } from "./core/platform";
-import { formatInbox, inbox, reply, showItem } from "./core/review";
+import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
 import { initSheet, serveSheet, STACKS, type Stack } from "./core/sheet";
 import { primer, PRIMERS } from "./core/primers";
 import { lookupRef, refTemplate, saveRef } from "./core/refs";
@@ -203,7 +203,7 @@ switch (cmd) {
     if (sub === "show") {
       const i = showItem(item ?? fail("review show <item>"), root);
       if (!i) fail(`no item ${item} in ${reviewPath(root)}`);
-      console.log(o.json ? JSON.stringify(i, null, 2) : [`${item}  ${i!.verdict ?? "no verdict"}`, ...i!.thread.map((m) => `- ${m.author} ${m.at.slice(0, 16).replace("T", " ")}: ${m.text}${m.images?.length ? `  (pictures: ${m.images.join(", ")})` : ""}`)].join("\n"));
+      console.log(o.json ? JSON.stringify(i, null, 2) : [`${item}  ${i!.verdict ?? "no verdict"}`, ...i!.thread.map((m) => `- ${m.author} ${localTime(m.at)}: ${m.text}${m.images?.length ? `  (pictures: ${m.images.join(", ")})` : ""}`)].join("\n"));
     } else if (sub === "reply") {
       const text = rest.join(" ") || fail('review reply <item> "<text>"');
       const i = reply(item!, text, root, list(o.applied));

@@ -9,6 +9,7 @@
 // (`gusteau component list`), so `gusteau check` can tell which are missing. When the UI changes, change this
 // sheet in the same commit.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import "./fonts.css"; // the tokens' fonts, so the sheet draws in them
 import "./sheet.css";
 
 // ── the review: a verdict and a thread per item ──────────────────────────────
@@ -169,7 +170,7 @@ function rootVars(): string[] {
 const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 function Token({ name, children }: { name: string; children?: ReactNode }) {
-  return <div className="d-token">{children}<code>{name}</code><span>{value(name)}</span></div>;
+  return <div className="d-token">{children}<code>{name}</code><span className="d-value">{value(name)}</span></div>;
 }
 
 /** The token level, grouped by name, drawn from the stylesheet itself. */
@@ -181,7 +182,7 @@ function Tokens() {
     <Level id="tokens">
       <Item id="tokens-color" title="Color" wide>{group(/color|^--(bg|ink|tone|surface|muted|accent)/).map((t) => <Token key={t} name={t}><i className="d-swatch" style={{ background: `var(${t})` }} /></Token>)}</Item>
       <Item id="tokens-space" title="Space">{group(/space|^--s-/).map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}</Item>
-      <Item id="tokens-type" title="Type">{group(/type|^--t-/).map((t) => <Token key={t} name={t}><span style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
+      <Item id="tokens-type" title="Type" wide>{group(/type|^--t-/).map((t) => <Token key={t} name={t}><span className="d-type" style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
       <Item id="tokens-shape" title="Shape">{group(/radius|^--r-/).map((t) => <Token key={t} name={t}><i className="d-shape" style={{ borderRadius: `var(${t})` }} /></Token>)}</Item>
       <Item id="tokens-motion" title="Motion and the rest">{group(/duration|easing|leading|target|font/).map((t) => <Token key={t} name={t} />)}</Item>
     </Level>
