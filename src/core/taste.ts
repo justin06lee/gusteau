@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { normalizeHex } from "./color";
-import { loadKind, rulesFor, type Kind } from "./kind";
+import { loadForm, loadKind, rulesFor, type Kind } from "./kind";
 import { effectivePrefs, type Pref, type Strength } from "./prefs";
 import { loadRules, rule, type Rule } from "./rules";
 import { loadTokens, type Tokens } from "./tokens";
@@ -223,9 +223,11 @@ export type TasteReport = { metrics: Metrics; findings: Finding[]; passed: boole
 export async function taste(target: string, opts: { root?: string; width?: number } = {}): Promise<TasteReport> {
   const tokens = loadTokens(opts.root);
   const kind = loadKind(opts.root);
-  const rules = rulesFor(loadRules(), kind);
+  const form = loadForm(opts.root);
+  const rules = rulesFor(loadRules(), kind, form);
   const { global, project } = effectivePrefs(opts.root, kind);
-  const metrics = await render(target, { width: opts.width, accent: tokens?.color.accent, floor: rule(rules, "color.contrast")?.min, measureMax: rule(rules, "type.measure")?.max });
+  // a mobile platform is measured at a phone's width
+  const metrics = await render(target, { width: opts.width ?? (form === "mobile" ? 390 : undefined), accent: tokens?.color.accent, floor: rule(rules, "color.contrast")?.min, measureMax: rule(rules, "type.measure")?.max });
   const findings = scoreTaste(metrics, [...project, ...global], rules, tokens, kind);
   return { metrics, findings, passed: findings.length === 0 };
 }

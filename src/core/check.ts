@@ -1,9 +1,10 @@
-import { relative, resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { hslToHex, normalizeHex } from "./color";
 import { componentFailures, loadComponents } from "./components";
 import { EXPORT_MARK } from "./export";
-import { loadKind, rulesFor } from "./kind";
+import { loadForm, loadKind, rulesFor } from "./kind";
 import { loadRules, type Rule } from "./rules";
+import { codeRoots, platformOf, platformRoots } from "./project";
 import { sheetFailures } from "./sheet";
 import { readText, walk } from "./store";
 import { TASTE_RULES } from "./taste";
@@ -98,10 +99,11 @@ export type LintStats = { files: number; ignored: number };
  * copies a token's value ranks lowest (severity 0), since it drifts when the token changes.
  * Lines that define a value (QML properties, CSS custom properties) can repeat a token freely.
  */
-export function lint(root: string, tokens: unknown, skip: string[] = [], seen: LintStats = { files: 0, ignored: 0 }): Failure[] {
+export function lint(root: string, tokens: unknown, skip: string[] = [], seen: LintStats = { files: 0, ignored: 0 }, apart: string[] = []): Failure[] {
   const { numbers, colors, paths } = flattenTokens(tokens);
   const out: Failure[] = [];
-  for (const file of walk(root).filter((f) => EXT.test(f) && !skip.includes(resolve(f)) && !/\.(test|spec|d)\.[jt]sx?$/.test(f))) {
+  // `apart`: folders checked on their own, against their own tokens (a product's platforms)
+  for (const file of walk(root).filter((f) => EXT.test(f) && !skip.includes(resolve(f)) && !apart.some((a) => resolve(f).startsWith(a + sep)) && !/\.(test|spec|d)\.[jt]sx?$/.test(f))) {
     const text = readText(file)!;
     if (text.slice(0, 200).includes(EXPORT_MARK)) continue;
     seen.files++;
@@ -165,13 +167,15 @@ export type Report = { failures: Failure[]; coverage: Coverage; passed: boolean;
 
 export async function check(opts: { root?: string; tokens?: string; rules?: Rule[] } = {}): Promise<Report> {
   const root = resolve(opts.root ?? ".");
-  const rules = opts.rules ?? rulesFor(loadRules(), loadKind(root));
+  const rules = opts.rules ?? rulesFor(loadRules(), loadKind(root), loadForm(root));
   const source = await loadTokenSource(opts.tokens, root);
   const failures: Failure[] = [];
   const scanned: LintStats = { files: 0, ignored: 0 };
   if (!source) failures.push({ severity: 3, rule: "values.tokens", where: root, message: "no tokens yet", fix: "run gusteau init" });
   else {
-    failures.push(...lint(root, source.values, [source.path], scanned));
+    // a platform's code is checked against its own tokens; a product's, without its platforms' folders
+    const apart = platformOf(root) ? [] : platformRoots(root).map((p) => p.root);
+    for (const dir of codeRoots(root)) failures.push(...lint(dir, source.values, [source.path], scanned, apart));
     if (!opts.tokens) failures.push(...validateTokens(source.values as any, rules));
   }
   const components = loadComponents(root);

@@ -205,6 +205,27 @@ export function generateTokens(name: string, request: string, rules: Rule[], roo
   };
 }
 
+/**
+ * A platform's tokens from its product's: the same brand (colors, fonts, corners, motion) at the platform's scale.
+ * A desktop app is read closer with a pointer: smaller type on a tighter ratio, denser space, pointer-sized
+ * targets. A mobile app keeps the body size and gets thumb-sized targets. A website keeps the product's scale.
+ */
+export function platformTokens(base: Tokens, form: "web" | "desktop" | "mobile", rules: Rule[]): Tokens {
+  const step = rule(rules, "spacing.grid")?.step ?? 4;
+  const target = rule(rules, "touch.target")?.min;
+  if (form === "desktop") {
+    const body = Math.max(rule(rules, "type.body")?.min ?? 13, 13), ratio = 1.2;
+    return {
+      ...base,
+      type: { body, ratio, scale: [-1, 0, 1, 3].map((n) => Math.round(body * ratio ** n)), leading: 1.45, leadingTight: base.type.leadingTight },
+      space: [1, 2, 3, 4, 8].map((n) => n * step),
+      target: Math.max(target ?? 24, 28),
+    };
+  }
+  if (form === "mobile") return { ...base, target: Math.max(target ?? 44, 44) };
+  return base;
+}
+
 export type Failure = { severity: number; rule: string; where: string; message: string; fix?: string };
 
 /** Check the project's chosen values against the global rules. */

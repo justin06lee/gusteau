@@ -1,16 +1,17 @@
 import { join } from "node:path";
 import { appliesTo, loadKind, type Kind } from "./kind";
-import { knownProjects, projectName, register, reviewPath } from "./project";
+import { knownProjects, platformOf, platformRoots, productRoot, projectName, register, reviewPath } from "./project";
 import { addRejection, type Rejection } from "./rejections";
 import { globalHome, projectDir, readJson, readText, readYaml, shortId, writeYaml } from "./store";
 
 export type Strength = "hard" | "strong" | "lean";
-export type Scope = "global" | "project";
+/** Global taste is the user's everywhere; project taste is this product's, on every platform; platform taste is one platform's. */
+export type Scope = "global" | "project" | "platform";
 /** A pref the user changed their mind about is kept, out of the brief: superseded by a newer one, or demoted from global taste. */
 export type Status = "active" | "superseded" | "demoted";
 
 /** One time the user showed this taste: their words on a sheet item, a verdict, a decision. `against` when they went the other way. */
-export type Evidence = { project: string; item?: string; level?: string; quote?: string; verdict?: string; at: string; against?: boolean };
+export type Evidence = { project: string; platform?: string; item?: string; level?: string; quote?: string; verdict?: string; at: string; against?: boolean };
 
 export type Pref = {
   id: string; says: string; why?: string; instead?: string;
@@ -20,11 +21,18 @@ export type Pref = {
   topic?: string;
   evidence?: Evidence[];
   status?: Status; replacedBy?: string;
-  /** The projects whose agreement promoted it. */
+  /** The projects (or, for product taste, the platforms) whose agreement promoted it. */
   from?: string[];
 };
 
-const path = (scope: Scope, root?: string) => (scope === "global" ? join(globalHome(), "prefs.yaml") : join(projectDir(root), "prefs.yaml"));
+/** Where a scope keeps its prefs. Outside a platform, platform taste is the project's. */
+const path = (scope: Scope, root?: string) =>
+  scope === "global" ? join(globalHome(), "prefs.yaml")
+  : scope === "platform" && platformOf(root) ? join(projectDir(root), "prefs.yaml")
+  : join(projectDir(productRoot(root)), "prefs.yaml");
+/** The scopes a folder has, narrowest first. */
+const scopesOf = (root?: string): Scope[] => (platformOf(root) ? ["platform", "project", "global"] : ["project", "global"]);
+const WIDTH: Record<Scope, number> = { platform: 0, project: 1, global: 2 };
 export const loadPrefs = (scope: Scope, root?: string) => readYaml<Pref[]>(path(scope, root), []);
 const savePrefs = (scope: Scope, prefs: Pref[], root?: string) => writeYaml(path(scope, root), prefs);
 
@@ -33,7 +41,7 @@ export function addPref(p: Omit<Pref, "id"> & { id?: string }, root?: string): P
   const pref = { ...p, id: p.id ?? shortId("p", p.scope + p.says) } as Pref;
   const all = loadPrefs(pref.scope, root).filter((x) => x.id !== pref.id);
   savePrefs(pref.scope, [...all, pref], root);
-  if (pref.scope === "project") register(root);
+  if (pref.scope !== "global") register(root);
   return pref;
 }
 
@@ -65,14 +73,22 @@ function withEvidence(p: Pref, e: Evidence) {
   restrength(p);
 }
 
-/** Task > project > global, except that a hard entry can only be overridden by another hard one. Inactive prefs, prefs for other kinds of project, and project prefs already in global taste drop out. */
-export function effectivePrefs(root?: string, kind: Kind = loadKind(root)): { global: Pref[]; project: Pref[] } {
-  const own = loadPrefs("project", root).filter(isActive).filter((p) => appliesTo(p, kind));
-  const global = loadPrefs("global").filter(isActive).filter((g) => appliesTo(g, kind)).filter((g) => {
-    const over = own.find((p) => p.overrides === g.id);
-    return !over || (g.strength === "hard" && RANK[over.strength] < RANK.hard);
+/**
+ * Task > platform > project > global, except that a hard entry can only be overridden by another hard one.
+ * Inactive prefs, prefs for other kinds of project, and narrower prefs a wider one already says drop out.
+ */
+export function effectivePrefs(root?: string, kind: Kind = loadKind(root)): { global: Pref[]; project: Pref[]; platform: Pref[] } {
+  const live = (scope: Scope) => loadPrefs(scope, root).filter(isActive).filter((p) => appliesTo(p, kind));
+  const platform = platformOf(root) ? live("platform") : [];
+  const project = live("project");
+  const kept = (wider: Pref[], narrower: Pref[]) => wider.filter((w) => {
+    const over = narrower.find((p) => p.overrides === w.id);
+    return !over || (w.strength === "hard" && RANK[over.strength] < RANK.hard);
   });
-  return { global, project: own.filter((p) => p.overrides || !global.some((g) => same(g, p))) };
+  const global = kept(live("global"), [...platform, ...project]);
+  const shared = kept(project, platform);
+  const fresh = (own: Pref[], wider: Pref[]) => own.filter((p) => p.overrides || !wider.some((w) => same(w, p)));
+  return { global, project: fresh(shared, global), platform: fresh(platform, [...global, ...shared]) };
 }
 
 // ── learning ──────────────────────────────────────────────────────────────────
@@ -88,13 +104,13 @@ export type Observation = {
   scope?: Scope; strength?: Strength; source?: Pref["source"];
   supports?: string; against?: string; replaces?: string;
 };
-export type Learned = { pref: Pref; similar: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[] };
+export type Learned = { pref: Pref; similar: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
 
 function find(id: string, root?: string) {
-  for (const scope of ["project", "global"] as Scope[]) {
+  for (const scope of scopesOf(root)) {
     const all = loadPrefs(scope, root);
     const i = all.findIndex((p) => p.id === id);
     if (i >= 0) return { all, pref: all[i]!, scope };
@@ -120,7 +136,7 @@ function overlap(a: string, b: string) {
 
 /** Kept prefs that look like this one: the same topic, or most of the same words. */
 export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string }, root?: string): Pref[] {
-  return [...loadPrefs("project", root), ...loadPrefs("global")]
+  return scopesOf(root).flatMap((sc) => loadPrefs(sc, root))
     .filter((x) => isActive(x) && x.id !== p.id && ((p.topic && x.topic === p.topic) || overlap(x.says, p.says) >= 0.5))
     .slice(0, 5);
 }
@@ -128,7 +144,7 @@ export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string }, 
 /** Record what the user showed of their taste, as it comes in, and promote or demote what the evidence across projects now says. */
 export function observe(o: Observation, root = process.cwd()): Learned {
   register(root);
-  const ev: Evidence = defined({ project: projectName(root), item: o.item, level: o.level, quote: o.quote, verdict: o.verdict, at: today() });
+  const ev: Evidence = defined({ project: projectName(root), platform: platformOf(root), item: o.item, level: o.level, quote: o.quote, verdict: o.verdict, at: today() });
   let pref: Pref, superseded: Pref | undefined;
 
   if (!o.says) {
@@ -136,10 +152,10 @@ export function observe(o: Observation, root = process.cwd()): Learned {
     pref = update(id, root, (p) => {
       withEvidence(p, o.against ? { ...ev, against: true } : ev);
       // turned down in the project it came from: it no longer holds there
-      if (o.against && p.scope === "project" && support(p) <= 0) p.status = "superseded";
+      if (o.against && p.scope !== "global" && support(p) <= 0) p.status = "superseded";
     });
   } else {
-    const scope: Scope = o.scope ?? (GENERAL.test(`${o.quote ?? ""} ${o.says}`) ? "global" : "project");
+    const scope: Scope = o.scope ?? (GENERAL.test(`${o.quote ?? ""} ${o.says}`) ? "global" : platformOf(root) ? "platform" : "project");
     const old = o.replaces ? find(o.replaces, root)?.pref : undefined;
     const all = loadPrefs(scope, root);
     let p = all.find((x) => isActive(x) && x.id !== o.replaces && same(x, { topic: o.topic, says: o.says! }));
@@ -152,48 +168,76 @@ export function observe(o: Observation, root = process.cwd()): Learned {
       all.splice(0, all.length, ...all.filter((x) => x.id !== p!.id), p);
     }
     if (o.strength && RANK[o.strength] > RANK[p.strength]) p.strength = o.strength;
-    // global taste this project goes against: an exception here, and evidence against it everywhere
-    if (old?.scope === "global" && scope === "project") p.overrides = old.id;
+    // wider taste this place goes against: an exception here, and evidence against it where it is kept
+    const exception = !!old && WIDTH[old.scope] > WIDTH[scope];
+    if (exception) p.overrides = old!.id;
     savePrefs(scope, all, root);
     pref = p;
     if (old) superseded = update(old.id, root, (x) => {
-      if (x.scope === "global" && scope === "project") withEvidence(x, { ...ev, against: true });
+      if (exception) withEvidence(x, { ...ev, against: true });
       else { x.status = "superseded"; x.replacedBy = p!.id; }
     });
   }
-  return { pref, similar: similarPrefs(pref, root), superseded, ...autoPromote() };
+  const shared = autoShare(root);
+  return { pref, similar: similarPrefs(pref, root), superseded, shared, ...autoPromote() };
 }
 
 // ── project and global ────────────────────────────────────────────────────────
 
 type Group = { key: string; says: string; prefs: Pref[]; projects: string[]; against: string[] };
 
-/** Project prefs grouped by what they are about, across every known project: who holds it, and who turned it down. */
-function groups(): Group[] {
+/** A product's own taste: what it keeps for every platform, and each platform's. */
+const productPrefs = (root: string) => [loadPrefs("project", root), ...platformRoots(root).map((p) => loadPrefs("platform", p.root))].flat();
+
+/** Group prefs by what they are about, across places: who holds each, and who turned it down. */
+function grouped(places: { id: string; prefs: Pref[] }[]): Group[] {
   const out = new Map<string, Group>();
-  for (const k of knownProjects())
-    for (const p of loadPrefs("project", k.root)) {
+  for (const place of places)
+    for (const p of place.prefs) {
       if (p.overrides) continue;
       const key = keyOf(p);
       const g = out.get(key) ?? { key, says: p.says, prefs: [], projects: [], against: [] };
-      if (isActive(p) && support(p) > 0) { g.prefs.push(p); if (!g.projects.includes(k.root)) g.projects.push(k.root); }
-      else if (!g.against.includes(k.root)) g.against.push(k.root);
+      if (isActive(p) && support(p) > 0) { g.prefs.push(p); if (!g.projects.includes(place.id)) g.projects.push(place.id); }
+      else if (!g.against.includes(place.id)) g.against.push(place.id);
       out.set(key, g);
     }
-  // a project that refined a pref (superseded "text 13" with "text 12") still holds the topic
+  // a place that refined a pref (superseded "text 13" with "text 12") still holds the topic
   for (const g of out.values()) g.against = g.against.filter((r) => !g.projects.includes(r));
   return [...out.values()];
 }
 
+/** Every known product's taste, grouped; a product's platforms count as the product. */
+const groups = () => grouped(knownProjects().map((k) => ({ id: k.root, prefs: productPrefs(k.root) })));
+
+/**
+ * Taste two or more of a product's platforms agree on, and none went against, becomes the product's, for every
+ * platform: what the user says of the website and of the app alike is how the product looks.
+ */
+export function autoShare(root = process.cwd()): Pref[] {
+  const product = productRoot(root);
+  const platforms = platformRoots(product);
+  if (platforms.length < 2) return [];
+  const own = loadPrefs("project", product);
+  const shared: Pref[] = [];
+  for (const g of grouped(platforms.map((p) => ({ id: p.name, prefs: loadPrefs("platform", p.root) })))) {
+    if (g.projects.length < 2 || g.against.length || own.some((x) => same(x, g.prefs[0]!))) continue;
+    const p = { ...fromGroup(g, (id) => id), id: shortId("p", "project" + g.prefs[0]!.says), scope: "project" as Scope };
+    own.push(p);
+    shared.push(p);
+  }
+  if (shared.length) savePrefs("project", own, product);
+  return shared;
+}
+
 const nameOf = (root: string) => knownProjects().find((k) => k.root === root)?.name ?? root;
 
-function fromGroup(g: Group): Pref {
+function fromGroup(g: Group, name: (id: string) => string = nameOf): Pref {
   const best = g.prefs.reduce((a, b) => (support(b) > support(a) || (support(b) === support(a) && RANK[b.strength] > RANK[a.strength]) ? b : a));
   const p: Pref = defined({
     // the reason and alternative of the statement used, not another project's: they may not fit it
     id: shortId("p", "global" + best.says), says: best.says, why: best.why, instead: best.instead,
     scope: "global" as Scope, strength: g.prefs.reduce((s, x) => (RANK[x.strength] > RANK[s] ? x.strength : s), "lean" as Strength),
-    topic: best.topic, tags: best.tags, source: "promoted" as const, from: g.projects.map(nameOf),
+    topic: best.topic, tags: best.tags, source: "promoted" as const, from: g.projects.map(name),
     evidence: g.prefs.flatMap((x) => x.evidence?.length ? x.evidence : [{ project: "", at: "", quote: x.says }]),
   });
   restrength(p);
@@ -216,7 +260,7 @@ export function autoPromote(): { promoted: Pref[]; demoted: Pref[] } {
   const known = knownProjects();
   for (const g of global.filter(isActive)) {
     const against = new Set(g.evidence?.filter((e) => e.against).map((e) => e.project));
-    for (const k of known) if (loadPrefs("project", k.root).some((p) => isActive(p) && p.overrides === g.id)) against.add(k.name);
+    for (const k of known) if (productPrefs(k.root).some((p) => isActive(p) && p.overrides === g.id)) against.add(k.name);
     if (against.size >= 2) { g.status = "demoted"; demoted.push(g); }
   }
   if (promoted.length || demoted.length) savePrefs("global", global);
@@ -285,7 +329,7 @@ const REJECTED = /^(reject|rejected|declined|no)$/i;
  * The agent answering them records the taste in them with `observe` (`gusteau learn --item --quote`).
  */
 export function learnFromProject(root?: string, files = { decisions: "DECISIONS.md" }) {
-  const dir = projectDir(root);
+  const dir = projectDir(productRoot(root));
   const added: Pref[] = [];
   const rejected: Rejection[] = [];
   const project = projectName(root);

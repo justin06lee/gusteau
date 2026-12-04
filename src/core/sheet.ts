@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { Component } from "./components";
 import { exportTokens } from "./export";
-import { loadProject, projectName, reviewPath, saveProject } from "./project";
+import { loadProject, platformOf, platformRoots, projectName, reviewPath, saveProject } from "./project";
 import { handleReview } from "./review-handler";
 import { readText, writeJson, writeText } from "./store";
 import { loadTokens, type Failure } from "./tokens";
@@ -26,7 +26,9 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
   root = resolve(root);
   const stack = opts.stack ?? "react-bun";
   const dir = resolve(root, opts.dir ?? "design");
-  const name = projectName(root);
+  // a platform's sheet is named for it: "Quill mobile"
+  const name = [projectName(root), platformOf(root)].filter(Boolean).join(" ");
+  if (!platformOf(root) && platformRoots(root).length) throw new Error(`this product has platforms (${platformRoots(root).map((p) => p.name).join(", ")}); each gets its own sheet: pass --platform <name>`);
   const tokens = loadTokens(root);
   const files: [string, string][] = [
     ...(stack === "react-bun"

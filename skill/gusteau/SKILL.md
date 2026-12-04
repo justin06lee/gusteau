@@ -60,6 +60,24 @@ If the project has no `.gusteau/`:
   Cutting eleven steps to five is a design decision made with the user, not a
   mechanical fix.
 
+### More than one platform
+
+When the product ships on more than one platform (a website and a desktop app
+and a mobile app), each platform gets **its own** tokens, design sheet, review
+and library. Never merge them into one sheet.
+
+```sh
+gusteau init "<request>" --platforms web,desktop,mobile   # or later: gusteau platform add <name> --dir <its code folder>
+gusteau platform list
+gusteau brief --platform mobile                            # every command takes --platform, or runs from the platform's folder
+```
+
+A platform's tokens are the product's brand at its own scale: desktop gets
+smaller type, denser space and pointer-sized controls; mobile gets thumb-sized
+targets. Work on one platform at a time, with its own brief and sheet. Taste
+said on one platform is recorded for that platform. When two platforms agree,
+gusteau makes it the product's taste, and `learn` says so; tell the user.
+
 ## 2. Build to the tokens
 
 - Export the tokens into the app (`gusteau export --out <styles>/tokens.css`,
@@ -76,6 +94,9 @@ If the project has no `.gusteau/`:
 - Never add features, badges, helper text or navigation the user didn't ask for.
 
 ## 3. The design sheet
+
+With platforms, pass `--platform <name>`: each platform's sheet lives in its
+own folder and shows its own components at its own scale.
 
 ```sh
 gusteau sheet init --stack react-bun --dir web/design   # a React page to route at /design, and the review handler to mount

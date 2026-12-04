@@ -35,6 +35,7 @@ Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules, your preferences, reference sheets |
 | Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, project preferences, the component library; the design sheet and its `review.json` live beside the code (`design/` unless `project.yaml` says otherwise) |
+| Platform | `<platform folder>/.gusteau/` | for a product on several platforms, each platform's own tokens, sheet, review, preferences and library |
 
 Global sets the limits and the project picks the values. "Spacing sits on a 4px grid" is global; "spacing is 4, 8, 12, 20, 32" belongs to the project. When they disagree, the task request wins over the project, the project over global, and global over the built-in preset. A `hard` preference can't be overridden by a softer one.
 
@@ -81,6 +82,25 @@ gusteau taste http://localhost:3000 --width 390
 The limits come from your preferences, matched by their words. A preference about quiet or calm limits caps, `!`, heavy text and accent use. One about breathing room or space asks for 60% empty space and one section break at least 3× the body size. One about removing or fewer things allows one filled action and four buttons. Each finding names the preference that asked for it. The rules for one main goal, one accent, contrast and line length apply whatever your preferences say. Like `check`, it exits 1 until the page passes.
 
 It needs a Chromium for playwright-core: `bunx playwright install chromium`, or an installed Google Chrome.
+
+## Platforms
+
+```sh
+gusteau init "a notes app called Quill" --platforms web,desktop,mobile
+gusteau platform add ios --dir apps/ios
+gusteau platform list
+gusteau brief --platform desktop
+```
+
+A product that ships as a website, a desktop app and a mobile app gets one design per platform, never one merged design. Each platform is a folder with a `.gusteau/` of its own: its own tokens, design sheet, review and component library. By default that's its code's folder (`apps/<name>`, `packages/<name>` or `<name>`) if there is one, else `platforms/<name>`; `--code` names the code's folders when they live elsewhere. Its tokens carry the product's brand (colors, fonts, corners, motion) at the scale its form calls for:
+
+- **desktop:** a pointer and a keyboard, read up close. Body text at 13px on a tighter type ratio, denser space (4, 8, 12, 16, 32) and 28px controls. The rules bend to match: body at least 13px, click targets at least 24px.
+- **mobile:** fingers. Tap targets at least 44px, and `taste` renders the page at a phone's 390px width.
+- **web:** the product's own scale.
+
+The form comes from the name (`ios`, `android` and `mobile` are mobile; `desktop`, `mac`, `electron` and `tauri` are desktop), or from `--form`. Every command takes `--platform <name>`, or works from inside the platform's folder. At the product itself, `check` and `review` go through each platform in turn, and `brief` lists the platforms.
+
+Taste follows the same split. What the user says on the mobile sheet is mobile's taste. When two platforms agree on something, it becomes the product's taste for every platform, and the command that did it says so. A product's platforms count as one project when deciding what becomes global: three platforms of one product agreeing is still one product's taste.
 
 ## The design sheet
 
@@ -173,7 +193,7 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `sheet_init`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save`, `component_search`, `component_add` and `primer`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `platform_add`, `platform_list`, `sheet_init`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save`, `component_search`, `component_add` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 

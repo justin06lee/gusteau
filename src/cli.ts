@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
 import { compileBrief } from "./core/brief";
 import { check, type Report } from "./core/check";
 import { addComponent, LEVELS, loadComponents, searchComponents, type Level } from "./core/components";
@@ -8,7 +9,8 @@ import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection } from "./core/rejections";
 import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, support, type Pref, type Scope, type Strength } from "./core/prefs";
-import { reviewPath } from "./core/project";
+import { FORMS, platformOf, platformRoots, resolveRoot, reviewPath, type Form } from "./core/project";
+import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, serveSheet, STACKS, type Stack } from "./core/sheet";
 import { primer, PRIMERS } from "./core/primers";
@@ -20,7 +22,8 @@ import { formatTaste, taste } from "./core/taste";
 
 const USAGE = `gusteau: a taste layer for agents
 
-  gusteau init "<what you're building>" [--name <name>] [--kind product|marketing|terminal] [--force]
+  gusteau init "<what you're building>" [--name <name>] [--kind product|marketing|terminal] [--platforms web,desktop,mobile] [--force]
+  gusteau platform add <name> [--dir <folder>] [--form web|desktop|mobile] [--code <folders>] [--force] | platform list
   gusteau kind [product|marketing|terminal]
   gusteau brief
   gusteau export [--format css|ts] [--out <file>]
@@ -29,10 +32,10 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau sheet init [--stack react-bun|html] [--dir design] [--force] | sheet serve [--port 4747]
   gusteau review [--json] | review show <item> | review reply <item> "<text>" [--applied <pref ids>]
   gusteau learn --says "<taste, in their words>" [--item <sheet item> --quote "<what they said>"] [--topic <topic>]
-                [--why ..] [--instead ..] [--scope project|global] [--strength hard|strong|lean] [--tags a,b] [--replaces <id>]
+                [--why ..] [--instead ..] [--scope platform|project|global] [--strength hard|strong|lean] [--tags a,b] [--replaces <id>]
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
-  gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope project|global]
+  gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|global]
   gusteau prefs [--scope project|global] [--all]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
@@ -41,6 +44,9 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau primer <name>
   gusteau agents
   gusteau mcp
+
+  --platform <name> works on one of a product's platforms (web, desktop, mobile…): its own tokens, sheet,
+  review and library. At a product with platforms, check and review go through each of them.
 `;
 
 const { values: o, positionals } = parseArgs({
@@ -55,18 +61,25 @@ const { values: o, positionals } = parseArgs({
     format: { type: "string" }, out: { type: "string" }, width: { type: "string" },
     topic: { type: "string" }, item: { type: "string" }, quote: { type: "string" }, supports: { type: "string" }, against: { type: "string" },
     replaces: { type: "string" }, verdict: { type: "string" }, applied: { type: "string" }, stack: { type: "string" }, dir: { type: "string" }, port: { type: "string" }, all: { type: "boolean" },
+    platform: { type: "string" }, platforms: { type: "string" }, form: { type: "string" }, code: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
 const [cmd, ...args] = positionals;
 const list = (s?: string) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : undefined);
 const fail = (msg: string): never => (console.error(msg), process.exit(2));
-const root = o.root ?? process.cwd();
+let root = o.root ?? process.cwd();
+try { root = resolveRoot(root, o.platform); } catch (e) { fail((e as Error).message); }
+/** A product with platforms and none chosen: each platform, by name. */
+const each = () => (!o.platform && !platformOf(root) ? platformRoots(root) : []);
 const kind = (s?: string) => (s && !KINDS.includes(s as Kind) ? fail(`kind is one of ${KINDS.join(", ")}`) : (s as Kind | undefined));
 const level = (s?: string) => (s && !LEVELS.includes(s as Level) ? fail(`level is one of ${LEVELS.join(", ")}`) : (s as Level | undefined));
 
 const prefLine = (p: Pref) =>
   `${p.id}  ${p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
+
+const platformLine = (p: ReturnType<typeof addPlatform>) =>
+  `${p.kept ? "kept" : "made"} the ${p.name} platform (${p.form}) at ${relative(process.cwd(), p.root) || "."}: type ${p.tokens.type.scale.join(" ")}, space ${p.tokens.space.join(" ")}, targets ${p.tokens.target}`;
 
 export function formatReport(r: Report, limit = 20): string {
   const lines = r.failures.slice(0, limit).map((f) => `[${f.severity}] ${f.where}  ${f.message}${f.fix ? `  → ${f.fix}` : ""}  (${f.rule})`);
@@ -89,7 +102,21 @@ switch (cmd) {
     try {
       const { dir, tokens, fonts, kind: k } = initProject(root, request, { name: o.name, force: o.force, kind: kind(o.kind) });
       console.log(`wrote ${dir} for ${tokens.name} (${k})\nfonts ${tokens.font.heading} / ${tokens.font.body}: ${fonts}\naccent ${tokens.color.accent}`);
+      for (const name of list(o.platforms) ?? []) console.log(platformLine(addPlatform(root, name, { force: o.force })));
     } catch (e) { fail((e as Error).message); }
+    break;
+  }
+  case "platform": {
+    const [sub, name] = args;
+    if (sub === "add") {
+      if (o.form && !FORMS.includes(o.form as Form)) fail(`--form is one of ${FORMS.join(", ")}`);
+      try { console.log(platformLine(addPlatform(root, name ?? fail("platform add <name>"), { dir: o.dir, form: o.form as Form | undefined, code: list(o.code), kind: kind(o.kind), force: o.force }))); }
+      catch (e) { fail((e as Error).message); }
+    } else if (!sub || sub === "list") {
+      const ps = platformRoots(root);
+      if (!ps.length) console.log("no platforms: one design for the whole project. gusteau platform add <name> gives one its own");
+      for (const p of ps) console.log(`${p.name.padEnd(10)} ${p.form.padEnd(8)} ${relative(process.cwd(), p.root) || "."}`);
+    } else fail("platform add <name> | platform list");
     break;
   }
   case "kind": {
@@ -107,9 +134,14 @@ switch (cmd) {
     break;
   }
   case "check": {
-    const r = await check({ root, tokens: o.tokens });
-    console.log(o.json ? JSON.stringify(r, null, 2) : formatReport(r, Number(o.limit ?? 20)));
-    process.exit(r.passed ? 0 : 1);
+    // a product with platforms: its own code (if any), then each platform against its own tokens
+    const places = [{ name: "", root }, ...each()];
+    const reports = await Promise.all(places.map(async (p) => ({ ...p, report: await check({ root: p.root, tokens: p.name ? undefined : o.tokens }) })));
+    // the product itself is shown when it has code of its own, or something failed there
+    const shown = reports.filter((r) => r.name || places.length === 1 || r.report.scanned.files > 0 || !r.report.passed);
+    if (o.json) console.log(JSON.stringify(places.length === 1 ? reports[0]!.report : Object.fromEntries(shown.map((r) => [r.name || "product", r.report])), null, 2));
+    else console.log(shown.map((r) => (places.length > 1 ? `## ${r.name || "product"}\n` : "") + formatReport(r.report, Number(o.limit ?? 20))).join("\n\n"));
+    process.exit(shown.every((r) => r.report.passed) ? 0 : 1);
   }
   case "taste": {
     const target = args[0] ?? fail("taste <file or url>: the page to render");
@@ -122,7 +154,8 @@ switch (cmd) {
   case "learn": {
     if (o["from-project"]) { const added = learnFromProject(root); console.log(`learned ${added.length} prefs and ${added.rejected.length} rejections from this project's decisions and rejected items; the review's notes are read with gusteau review`); break; }
     if (!o.says && !o.supports && !o.against) fail("learn needs --says, --supports <id>, --against <id> or --from-project");
-    if (o.scope && o.scope !== "project" && o.scope !== "global") fail("--scope is project or global");
+    if (o.scope && !["project", "global", "platform"].includes(o.scope)) fail("--scope is platform, project or global");
+    if (o.scope === "platform" && !platformOf(root)) fail("--scope platform needs a platform: pass --platform <name>");
     if (o.strength && !["hard", "strong", "lean"].includes(o.strength)) fail("--strength is hard, strong or lean");
     try {
       const l = observe({
@@ -134,6 +167,7 @@ switch (cmd) {
       console.log(prefLine(l.pref));
       if (l.superseded) console.log(`  ${l.superseded.status === "superseded" ? "replaces" : "goes against"} ${l.superseded.id} "${l.superseded.says}"`);
       for (const p of l.similar) console.log(`  similar: ${prefLine(p)}  (add to it with --supports ${p.id})`);
+      for (const p of l.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
       for (const p of l.promoted) console.log(`now global taste: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
       for (const p of l.demoted) console.log(`taken out of global taste: ${p.id} "${p.says}"; gusteau promote ${p.id} brings it back`);
     } catch (e) { fail((e as Error).message); }
@@ -141,7 +175,8 @@ switch (cmd) {
   }
   case "reject": {
     const tried = o.tried ?? fail('reject needs --tried "<what was tried>"');
-    const r = addRejection({ tried, said: o.said, instead: o.instead, scope: (o.scope ?? "project") as "project" | "global", source: "manual" }, root);
+    if (o.scope && !["project", "global", "platform"].includes(o.scope)) fail("--scope is platform, project or global");
+    const r = addRejection({ tried, said: o.said, instead: o.instead, scope: (o.scope ?? (platformOf(root) ? "platform" : "project")) as "platform" | "project" | "global", source: "manual" }, root);
     console.log(`${r.id} (${r.scope})`);
     break;
   }
@@ -174,14 +209,22 @@ switch (cmd) {
       const i = reply(item!, text, root, list(o.applied));
       console.log(`answered ${item} (${i.thread.length} in its thread)`);
     } else if (sub) fail("review, review show <item>, or review reply <item> \"<text>\"");
-    else { const b = inbox(root); console.log(o.json ? JSON.stringify(b, null, 2) : formatInbox(b)); }
+    else {
+      // a product with platforms: each platform's sheet, and the product's own if it has one
+      const places = [...(each().length && !existsSync(reviewPath(root)) ? [] : [{ name: "", root }]), ...each()];
+      const boxes = places.map((p) => ({ name: p.name, box: inbox(p.root) }));
+      if (o.json) console.log(JSON.stringify(boxes.length === 1 ? boxes[0]!.box : Object.fromEntries(boxes.map((b) => [b.name || "product", b.box])), null, 2));
+      else console.log(boxes.map((b) => (places.length > 1 || b.name ? `# ${b.name || "product"}\n` : "") + formatInbox(b.box)).join("\n\n"));
+    }
     break;
   }
   case "sheet": {
     const [sub] = args;
     if (sub === "init") {
       if (o.stack && !STACKS.includes(o.stack as Stack)) fail(`--stack is one of ${STACKS.join(", ")}`);
-      const r = initSheet(root, { stack: o.stack as Stack | undefined, dir: o.dir, force: o.force });
+      const r = (() => {
+        try { return initSheet(root, { stack: o.stack as Stack | undefined, dir: o.dir, force: o.force }); } catch (e) { return fail((e as Error).message); }
+      })();
       for (const f of r.wrote) console.log(`wrote ${f}`);
       for (const f of r.kept) console.log(`kept ${f} (--force replaces it)`);
       console.log(`sheet ${r.sheet}\nreview ${r.review}`);

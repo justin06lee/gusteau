@@ -31,7 +31,7 @@ export function noteKind(text: string): "praise" | "fragment" | undefined {
 
 export type Note = Message & { kind?: "praise" | "fragment" };
 export type InboxItem = { id: string; verdict: Verdict | null; was?: Verdict | null; notes: Note[]; applied: string[] };
-export type Inbox = { file: string; items: InboxItem[]; confirmed: Pref[]; promoted: Pref[]; demoted: Pref[] };
+export type Inbox = { file: string; items: InboxItem[]; confirmed: Pref[]; shared: Pref[]; promoted: Pref[]; demoted: Pref[] };
 
 /** Prefs an item was built or changed for: those recorded from its notes, and those the agent said it applied. */
 function prefsFor(item: string, applied: string[], root?: string): Pref[] {
@@ -47,11 +47,12 @@ export function inbox(root = process.cwd()): Inbox {
   const review = loadReview(root);
   const seen = loadSeen(root);
   const items: InboxItem[] = [];
-  const confirmed = new Map<string, Pref>(), promoted: Pref[] = [], demoted: Pref[] = [];
+  const confirmed = new Map<string, Pref>(), shared: Pref[] = [], promoted: Pref[] = [], demoted: Pref[] = [];
   const confirm = (id: string, quote: string, verdict?: string) => {
     for (const p of prefsFor(id, seen.applied[id] ?? [], root)) {
       const learned = observe({ supports: p.id, item: id, quote, verdict }, root);
       confirmed.set(learned.pref.id, learned.pref);
+      shared.push(...learned.shared);
       promoted.push(...learned.promoted);
       demoted.push(...learned.demoted);
     }
@@ -73,7 +74,7 @@ export function inbox(root = process.cwd()): Inbox {
   writeJson(seenPath(root), seen);
   register(root);
   if (!confirmed.size) { const moved = autoPromote(); promoted.push(...moved.promoted); demoted.push(...moved.demoted); }
-  return { file: reviewPath(root), items, confirmed: [...confirmed.values()], promoted, demoted };
+  return { file: reviewPath(root), items, confirmed: [...confirmed.values()], shared, promoted, demoted };
 }
 
 /** One item, whole. */
@@ -103,6 +104,7 @@ export function formatInbox(b: Inbox): string {
   }
   if (!b.items.length) out.push("nothing new on the sheet");
   for (const p of b.confirmed) out.push(`confirmed ${p.id} "${p.says}" (${p.strength})`);
+  for (const p of b.shared) out.push(`now taste for every platform: ${p.id} "${p.says}"`);
   for (const p of b.promoted) out.push(`now global taste: ${p.id} "${p.says}"`);
   for (const p of b.demoted) out.push(`taken out of global taste: ${p.id} "${p.says}"`);
   out.push(`review file: ${b.file}`);
