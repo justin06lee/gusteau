@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { autoPromote, isActive, loadPrefs, observe, type Pref } from "./prefs";
+import { mycSheet } from "./myc";
 import { register, reviewPath } from "./project";
 import { projectDir, readJson, writeJson } from "./store";
 
@@ -31,7 +32,9 @@ export function noteKind(text: string): "praise" | "fragment" | undefined {
 
 export type Note = Message & { kind?: "praise" | "fragment" };
 export type InboxItem = { id: string; verdict: Verdict | null; was?: Verdict | null; notes: Note[]; applied: string[] };
-export type Inbox = { file: string; items: InboxItem[]; confirmed: Pref[]; shared: Pref[]; promoted: Pref[]; demoted: Pref[] };
+/** A component that changed since the user approved it, as mycelium sees it: its own files, and what it shares or draws on. */
+export type Changed = { slug: string; name: string; own: string[]; other: string[]; before?: string };
+export type Inbox = { file: string; items: InboxItem[]; changed: Changed[]; confirmed: Pref[]; shared: Pref[]; promoted: Pref[]; demoted: Pref[] };
 
 /** Prefs an item was built or changed for: those recorded from its notes, and those the agent said it applied. */
 function prefsFor(item: string, applied: string[], root?: string): Pref[] {
@@ -74,7 +77,9 @@ export function inbox(root = process.cwd()): Inbox {
   writeJson(seenPath(root), seen);
   register(root);
   if (!confirmed.size) { const moved = autoPromote(); promoted.push(...moved.promoted); demoted.push(...moved.demoted); }
-  return { file: reviewPath(root), items, confirmed: [...confirmed.values()], shared, promoted, demoted };
+  // with mycelium: what changed since the user approved it, to show them both versions or keep the old one
+  const changed = (mycSheet(root)?.items ?? []).filter((i) => i.changed).map((i) => ({ slug: i.slug, name: i.name, ...i.changed! }));
+  return { file: reviewPath(root), items, changed, confirmed: [...confirmed.values()], shared, promoted, demoted };
 }
 
 /** One item, whole. */
@@ -110,7 +115,11 @@ export function formatInbox(b: Inbox): string {
     out.push(`## ${i.id}  ${i.verdict ?? "no verdict"}${"was" in i ? ` (was ${i.was ?? "none"})` : ""}${i.applied.length ? `  applied: ${i.applied.join(", ")}` : ""}`);
     for (const n of i.notes) out.push(`- ${localTime(n.at)}${n.kind ? ` [${n.kind}]` : ""} ${clip(n.text)}${n.images?.length ? `  (pictures: ${n.images.join(", ")})` : ""}`);
   }
-  if (!b.items.length) out.push("nothing new on the sheet");
+  if (b.changed.length) {
+    out.push("## changed since you approved");
+    for (const c of b.changed) out.push(`- ${c.slug} "${c.name}": ${[...c.own, ...c.other.map((f) => `${f} (shared)`)].join(", ")}${c.before ? `  (approved one: ${c.before})` : ""}`);
+  }
+  if (!b.items.length && !b.changed.length) out.push("nothing new on the sheet");
   for (const p of b.confirmed) out.push(`confirmed ${p.id} "${p.says}" (${p.strength})`);
   for (const p of b.shared) out.push(`now taste for every platform: ${p.id} "${p.says}"`);
   for (const p of b.promoted) out.push(`now global taste: ${p.id} "${p.says}"`);

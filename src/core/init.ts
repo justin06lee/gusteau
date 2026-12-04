@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { summarizeTokens } from "./brief";
-import { LEVELS } from "./components";
 import { kindFrom, saveKind, type Kind } from "./kind";
 import { loadPrefs } from "./prefs";
 import { loadRules } from "./rules";
@@ -51,7 +50,6 @@ export function initProject(root: string, request: string, opts: { name?: string
     `**Why:** ${fonts}`, "",
   ].join("\n"));
   writeYaml(join(dir, "prefs.yaml"), []);
-  for (const l of LEVELS) mkdirSync(join(dir, "components", l), { recursive: true });
 
   remember({ project: name, root, fonts: [tokens.font.heading, tokens.font.body, tokens.font.mono], accentHue: hueOf(tokens.color.accent), at: new Date().toISOString() });
   return { dir, tokens, fonts, kind };

@@ -13,5 +13,6 @@ when they turn something down, \`gusteau reject --tried "..." --said "..." --ins
 When a request names another company's or product's look, \`gusteau ref <name>\` returns its saved sheet;
 if there is none, research that design and save one with \`gusteau ref save <name> <file>\`
 (\`gusteau ref template\` prints the outline).
-New reusable pieces go in the library: \`gusteau component add <name> --level atom|molecule|organism|template|page\`.
+Components are kept by mycelium (\`myc\`): \`myc search <words>\` finds one already built, and
+\`myc add <slug> <file#Symbol> --level atom|molecule|organism|template|page\` puts a new one on the sheet.
 `;

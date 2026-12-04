@@ -5,8 +5,8 @@
 // (design/review.json) through /api/design/review; the agent answers there and the page polls, so its replies
 // show up. With no endpoint (a static build) notes stay in this browser, and "Copy review" hands them over.
 //
-// Fill the levels with the project's own pieces: one <Item> per component, its id the component's library slug
-// (`gusteau component list`), so `gusteau check` can tell which are missing. When the UI changes, change this
+// Fill the levels with the project's own pieces: one <Item> per component, its id the component's slug. (With
+// mycelium, `myc play` is the sheet instead, and this file isn't written.) When the UI changes, change this
 // sheet in the same commit.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import "./fonts.css"; // the tokens' fonts, so the sheet draws in them

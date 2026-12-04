@@ -5,8 +5,8 @@
      Each item takes a verdict and notes, kept in the review file through /api/design/review (`gusteau sheet serve`
      runs one, or mount the handler in the app's server); the agent answers there and the page polls. With no
      endpoint, notes stay in this browser and "Copy review" hands them over.
-     One <section class="d-item" data-item="<slug>"> per component, its id the library slug (`gusteau component
-     list`), so `gusteau check` can tell which are missing. When the UI changes, change this sheet with it. -->
+     One <section class="d-item" data-item="<slug>"> per component, its id the component's slug. (With mycelium,
+     `myc play` is the sheet instead, and this file isn't written.) When the UI changes, change this sheet with it. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />

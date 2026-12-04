@@ -39,7 +39,7 @@ anyone who wants it.
 
 ```sh
 gusteau review      # notes and verdicts left on the sheet since the last session
-gusteau brief       # the user's taste, this project's prefs, tokens, library, what was turned down
+gusteau brief       # the user's taste, this project's prefs, tokens, components, what was turned down
 ```
 
 Run `review` first. Notes the user left while no session was open are waiting
@@ -64,7 +64,7 @@ If the project has no `.gusteau/`:
 
 When the product ships on more than one platform (a website and a desktop app
 and a mobile app), each platform gets **its own** tokens, design sheet, review
-and library. Never merge them into one sheet.
+Never merge them into one sheet.
 
 ```sh
 gusteau init "<request>" --platforms web,desktop,mobile   # or later: gusteau platform add <name> --dir <its code folder>
@@ -85,10 +85,12 @@ gusteau makes it the product's taste, and `learn` says so; tell the user.
   Tailwind theme) in step with `.gusteau/tokens.json`. Every size, color and
   duration in a rule is a token. Tailwind arbitrary values (`p-[13px]`) are
   values, not tokens.
-- Before building a piece, check whether it already exists:
-  `gusteau component search <words>`. Collapse look-alikes into one shared atom.
-- Record each reusable piece with
-  `gusteau component add "<name>" --level atom|molecule|organism|template|page --uses …`.
+- Components are mycelium's (`myc`), when the project has a `.mycelium/`.
+  Before building a piece, check whether it already exists with
+  `myc search <words>`. Collapse look-alikes into one shared atom.
+- Put each reusable piece on the sheet with
+  `myc add <slug> <file#Symbol> --level atom|molecule|organism|template|page`.
+  Without mycelium, add an item for it to the sheet yourself.
 - When the user has drawn or described something, build that. Invent only where
   the drawing is silent, keep inventions small, and list each one in your reply.
 - Never add features, badges, helper text or navigation the user didn't ask for.
@@ -97,6 +99,13 @@ gusteau makes it the product's taste, and `learn` says so; tell the user.
 
 With platforms, pass `--platform <name>`: each platform's sheet lives in its
 own folder and shows its own components at its own scale.
+
+**With mycelium** (`myc` on the PATH and a `.mycelium/`), the sheet is
+`myc play`. `gusteau sheet init` only notes that in project.yaml. Every
+registered component shows live there, each with its verdict and thread. One
+that changed since the user approved it shows beside the approved version, for
+them to Keep new or Keep old. If they keep the old one, run `myc restore <slug>`.
+Without mycelium, gusteau writes the sheet:
 
 ```sh
 gusteau sheet init --stack react-bun --dir web/design   # a React page to route at /design, and the review handler to mount
@@ -112,9 +121,9 @@ gusteau sheet init --stack html                         # one HTML file; `gustea
   data, never a hand-drawn copy. A component that can't be mounted gets its
   real markup and class names. A sample that would call a server or leave the
   page shows a toast ("This is an example, so nothing was sent") instead.
-- **Item ids.** Each item's id is the component's library slug, optionally after
-  its level (`molecules-file-row`). `gusteau check` reports library components
-  missing from the sheet.
+- **Item ids.** Each item's id is the component's slug, as mycelium knows it
+  when it is there. With mycelium, `gusteau check` reports components in the
+  code that aren't on the sheet, and ones with no level.
 - **A note on every item.** One or two lines on what the item is and why it
   looks the way it does.
 - **Keep it true.** When the UI changes, the sheet changes in the same commit.
@@ -124,7 +133,7 @@ Details and the worked React + Bun example are in `references/sheet.md`.
 ## 4. Check and taste
 
 ```sh
-gusteau check                 # values that aren't tokens, library contradictions, pieces missing from the sheet
+gusteau check                 # values that aren't tokens; with mycelium, pieces missing from the sheet
 gusteau taste <page or url>   # the rendered page measured against the user's prefs
 ```
 
@@ -135,7 +144,8 @@ sheet and the changed pages yourself, using small screenshots.
 ## 5. Answer the review, and learn from it
 
 `gusteau review` lists each item with notes after your last reply, and each
-new verdict. Notes are marked `[praise]` (thanks, nothing to do) or
+new verdict. With mycelium, it also lists what changed since the user approved
+it, with the files that changed: show them both versions on the sheet. Notes are marked `[praise]` (thanks, nothing to do) or
 `[fragment]` (a stray keystroke) when that's all they are. For each item:
 
 1. **Act** on what it asks. "Change it" means change it.

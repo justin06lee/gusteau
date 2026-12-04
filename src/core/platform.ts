@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { LEVELS } from "./components";
 import { loadKind, rulesFor, type Kind } from "./kind";
 import { formOf, FORMS, loadProject, platformRoots, productRoot, relFrom, saveProject, type Form } from "./project";
 import { loadRules } from "./rules";
-import { projectDir, writeJson } from "./store";
+import { writeJson } from "./store";
 import { loadTokens, platformTokens, tokensPath, type Tokens } from "./tokens";
 
 export { FORMS };
@@ -18,7 +17,7 @@ function defaultDir(product: string, name: string): string {
 
 /**
  * Give a product a platform: a website, a desktop app, a mobile app. Each has a `.gusteau/` of its own, so its
- * own tokens, design sheet, review and library, never merged with another platform's. Its tokens carry the
+ * own tokens, design sheet and review, never merged with another platform's. Its tokens carry the
  * product's brand (colors, fonts, corners, motion) at the scale its form calls for. Tokens already there are kept
  * unless `force`.
  */
@@ -37,7 +36,6 @@ export function addPlatform(root: string, name: string, opts: { dir?: string; fo
   const kept = existsSync(tokensPath(dir)) && !opts.force;
   if (!kept) writeJson(tokensPath(dir), { ...tokens, name: base.name });
   saveProject({ platform: name, form, product: relFrom(dir, product), ...(opts.code ? { code: opts.code.map((c) => relFrom(dir, resolve(product, c))) } : {}), ...(opts.kind ? { kind: opts.kind } : {}) }, dir);
-  for (const l of LEVELS) mkdirSync(join(projectDir(dir), "components", l), { recursive: true });
   saveProject({ platforms: { ...(loadProject(product).platforms ?? {}), [name]: relFrom(product, dir) } }, product);
   return { name, root: dir, form, tokens: kept ? loadTokens(dir)! : tokens, kept };
 }

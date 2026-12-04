@@ -10,8 +10,8 @@ goal.
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules (constraints), taste prefs, primers, reference sheets, internal history |
-| Project | `./.gusteau/` | project.yaml (kind, name, where the sheet and review file are), tokens (values), DESIGN.md, DECISIONS.md, prefs, rejections, component library, review-seen.json |
-| Platform | `<folder>/.gusteau/` | for a product on several platforms: project.yaml (`platform`, `form`, `product`, `code`), tokens, prefs, rejections, components, review-seen.json |
+| Project | `./.gusteau/` | project.yaml (kind, name, where the sheet and review file are), tokens (values), DESIGN.md, DECISIONS.md, prefs, rejections, review-seen.json |
+| Platform | `<folder>/.gusteau/` | for a product on several platforms: project.yaml (`platform`, `form`, `product`, `code`), tokens, prefs, rejections, review-seen.json |
 | Sheet | `design/` by default (a platform's: under its folder) | the design sheet page, its stylesheet, review endpoint and `review.json`, beside the code |
 
 A product lists its platforms in project.yaml (`platforms: { web: apps/web, ios: apps/ios }`).
@@ -93,9 +93,13 @@ accent and hue use. A rule with its own `kinds` overrides this table.
 A rule (global, `rules.yaml`) is a checkable constraint with an id, a short
 statement, and optional numeric bounds (`min`, `max`, `step`).
 
-A component (`.gusteau/components/<level>/<slug>.md`) has YAML front matter:
-`name`, `level` (atom, molecule, organism, template, page), `role`, `uses`
-(other slugs), `tokens` (property to token path), `files`, then free notes.
+Components are mycelium's (`myc`), not gusteau's: the component library was retired
+in 0.4.0. With `myc` on the PATH and a `.mycelium/`, gusteau reads `myc sheet --json`
+(`items[]` with `slug, name, level, verdict, approved, changed: { own, other, before }`,
+and `inbox[]` of components in the code not on the sheet): `review` lists `changed`,
+`check` reports `inbox` (`sheet.inbox`) and items with no level (`sheet.level`), `brief`
+lists items by level, and `sheet init` records `sheetBy: mycelium` instead of writing
+a sheet. An approval's snapshot (`items[id].approved`) passes through the review file.
 
 ## Commands
 
@@ -109,7 +113,7 @@ A component (`.gusteau/components/<level>/<slug>.md`) has YAML front matter:
   the space and type scales.
 - `brief` prints the compact context an agent reads at task time, in this
   order: goal and kind, the user's global taste, this project (prefs,
-  accepted decisions, tokens, library), tried and turned down, the default
+  accepted decisions, tokens, components), tried and turned down, the default
   rules' limits on one line (rules the user added, in full), tools.
 - `kind [<kind>]` prints or sets the project's kind.
 - `platform add <name> [--dir] [--form] [--code]` gives a product a platform;
@@ -148,8 +152,8 @@ pictures as data URLs, saved under `shots/` beside the file), GET
 - `ref <name>` returns a saved reference sheet, or `not found`.
   `ref save <name> <file>` stores one written from the template.
 - `check` lints code for values that aren't tokens (CSS, JS/TS/JSX/TSX, QML,
-  HTML, Vue, Svelte), checks the component library for contradictions and for
-  components with no item on the design sheet (when one is set up), and
+  HTML, Vue, Svelte), with mycelium, reports components not on the design sheet or with
+  no level, and
   reports failures ranked by severity plus where each rule is checked (code,
   tokens.json only, the rendered page via `taste`, unchecked). Exit code 1 when
   anything fails, so a loop can run until it passes.
@@ -160,7 +164,6 @@ pictures as data URLs, saved under `shots/` beside the file), GET
   anything fails.
 - `export` writes the tokens as CSS custom properties or a TS module, marked
   as generated so `check` skips them.
-- `component add | search | list` manages the atomic library.
 - `mcp` serves all of the above over stdio.
 
 ## Absence over prohibition
