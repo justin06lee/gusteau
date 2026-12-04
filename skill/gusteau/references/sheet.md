@@ -20,6 +20,14 @@ components, the real stylesheet, and token values read as they stand.
   `sheet init --stack react-bun`): GET and POST `/api/design/review`, and GET
   `/api/design/shot`.
 
+- **A product on several platforms:** one sheet per platform
+  (`gusteau sheet init --platform <name>`), in that platform's folder. A
+  desktop app built on web tech (Electron, Tauri) uses the React or HTML sheet
+  inside its own window. A native mobile app gets a sheet screen in the app
+  itself (a debug-only route), showing the real components. Its review box
+  posts to `gusteau sheet serve --platform <name>` on the development machine.
+  Pages are framed at the platform's size: 390 wide for a phone.
+
 The review file is `design/review.json` unless `.gusteau/project.yaml` says
 otherwise (`review: path`). Its format:
 

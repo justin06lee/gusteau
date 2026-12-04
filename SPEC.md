@@ -11,7 +11,18 @@ goal.
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules (constraints), taste prefs, primers, reference sheets, internal history |
 | Project | `./.gusteau/` | project.yaml (kind, name, where the sheet and review file are), tokens (values), DESIGN.md, DECISIONS.md, prefs, rejections, component library, review-seen.json |
-| Sheet | `design/` by default | the design sheet page, its stylesheet, review endpoint and `review.json`, beside the code |
+| Platform | `<folder>/.gusteau/` | for a product on several platforms: project.yaml (`platform`, `form`, `product`, `code`), tokens, prefs, rejections, components, review-seen.json |
+| Sheet | `design/` by default (a platform's: under its folder) | the design sheet page, its stylesheet, review endpoint and `review.json`, beside the code |
+
+A product lists its platforms in project.yaml (`platforms: { web: apps/web, ios: apps/ios }`).
+A platform's form (`web`, `desktop`, `mobile`) bends rules: desktop body ≥13px and
+click targets ≥24px; mobile tap targets ≥44px. `platform add` derives its tokens
+from the product's: same colors, fonts, radii and motion; desktop gets body 13 on a
+1.2 ratio, space 4 8 12 16 32 and 28px targets; mobile 44px targets; web the
+product's scale. Pref and rejection scopes are `global`, `project` (the product, on
+every platform) and `platform`. Taste 2+ of a product's platforms agree on becomes
+the product's (`scope: project`, `from: [platforms]`); for promotion to global, a
+product and its platforms count as one project.
 
 `~/.gusteau/projects.yaml` lists every project gusteau keeps taste for, so
 evidence is weighed across them.
@@ -101,6 +112,10 @@ A component (`.gusteau/components/<level>/<slug>.md`) has YAML front matter:
   accepted decisions, tokens, library), tried and turned down, the default
   rules' limits on one line (rules the user added, in full), tools.
 - `kind [<kind>]` prints or sets the project's kind.
+- `platform add <name> [--dir] [--form] [--code]` gives a product a platform;
+  `platform list` lists them. `init --platforms a,b,c` adds them as it sets up.
+  Every command takes `--platform <name>`; at a product with platforms, `check`
+  and `review` run per platform, `sheet init` asks for one.
 - `reject` records something tried and turned down.
 - `learn` records taste as evidence (`--says` in the user's words, `--item`,
   `--quote`, `--topic`; `--supports`, `--against`, `--replaces <id>`), prints

@@ -1,14 +1,19 @@
 import { join } from "node:path";
 import { appliesTo, loadKind, type Kind } from "./kind";
+import { platformOf, productRoot } from "./project";
 import { globalHome, projectDir, readYaml, shortId, writeYaml } from "./store";
 
 /** Something tried and turned down: the strongest taste signal, kept apart from what the user asked for. */
 export type Rejection = {
   id: string; tried: string; said?: string; instead?: string; when?: string;
-  scope: "global" | "project"; kinds?: Kind[]; source?: "review" | "decision" | "manual";
+  scope: "global" | "project" | "platform"; kinds?: Kind[]; source?: "review" | "decision" | "manual";
 };
 
-const path = (scope: Rejection["scope"], root?: string) => (scope === "global" ? join(globalHome(), "rejections.yaml") : join(projectDir(root), "rejections.yaml"));
+/** Global, the product's (every platform), or one platform's; outside a platform, platform means the product. */
+const path = (scope: Rejection["scope"], root?: string) =>
+  scope === "global" ? join(globalHome(), "rejections.yaml")
+  : scope === "platform" && platformOf(root) ? join(projectDir(root), "rejections.yaml")
+  : join(projectDir(productRoot(root)), "rejections.yaml");
 export const loadRejections = (scope: Rejection["scope"], root?: string) => readYaml<Rejection[]>(path(scope, root), []);
 
 export function addRejection(r: Omit<Rejection, "id"> & { id?: string }, root?: string): Rejection {
@@ -18,7 +23,7 @@ export function addRejection(r: Omit<Rejection, "id"> & { id?: string }, root?: 
   return rej;
 }
 
-/** This project's rejections, then the global ones, for this kind of project. */
+/** This platform's rejections, then the product's, then the global ones, for this kind of project. */
 export function effectiveRejections(root?: string, kind: Kind = loadKind(root)): Rejection[] {
-  return [...loadRejections("project", root), ...loadRejections("global")].filter((r) => appliesTo(r, kind));
+  return [...(platformOf(root) ? loadRejections("platform", root) : []), ...loadRejections("project", root), ...loadRejections("global")].filter((r) => appliesTo(r, kind));
 }
