@@ -195,9 +195,10 @@ export function generateTokens(name: string, request: string, rules: Rule[], roo
     name,
     color,
     font: { heading, body, mono: pick(bestFonts("mono", wanted, usedFonts), r)! },
-    // room asked for: two more display sizes and two wider section gaps
-    type: { body: bodySize, ratio, scale: [-1, 0, 1, 2, 3, 4, ...(mood.roomy ? [5, 6] : [])].map((n) => Math.round(bodySize * ratio ** n)), leading: mood.dense ? 1.45 : 1.6, leadingTight: 1.2 },
-    space: [1, 2, 3, 4, 6, 8, 12, 16, ...(mood.roomy ? [24, 32] : [])].map((n) => (n * base) / 2).filter((v) => v % step === 0),
+    // a few steps, each with a job: small, body, heading, title; within a thing, between related things, inside
+    // a card, the gutter, between regions. Room asked for adds two display sizes and two wider section gaps
+    type: { body: bodySize, ratio, scale: [-1, 0, 1, 3, ...(mood.roomy ? [5, 6] : [])].map((n) => Math.round(bodySize * ratio ** n)), leading: mood.dense ? 1.45 : 1.6, leadingTight: 1.2 },
+    space: [...new Set((mood.dense ? [2, 4, 6, 8, 16] : [1, 2, 4, 6, 12]).concat(mood.roomy ? [16, 24] : []).map((n) => (n * base) / 2))].filter((v) => v % step === 0).sort((a, b) => a - b),
     radius,
     motion: { fast: 120, base: 200, slow: 300, easing: "cubic-bezier(0.2, 0, 0, 1)" },
     target: Math.max(rule(rules, "touch.target")?.min ?? 44, 44),

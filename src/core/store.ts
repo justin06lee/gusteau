@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -8,9 +8,12 @@ export const projectDir = (root = process.cwd()) => join(root, ".gusteau");
 export function readText(path: string): string | null {
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 }
+/** Written whole or not at all: a sheet's server and the agent write the same review file. */
 export function writeText(path: string, text: string) {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
 }
 export function readYaml<T>(path: string, fallback: T): T {
   const text = readText(path);

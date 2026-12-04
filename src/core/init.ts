@@ -50,7 +50,6 @@ export function initProject(root: string, request: string, opts: { name?: string
     "Id: d-fonts", "",
     `**Why:** ${fonts}`, "",
   ].join("\n"));
-  writeJson(join(dir, "review.json"), { items: {} });
   writeYaml(join(dir, "prefs.yaml"), []);
   for (const l of LEVELS) mkdirSync(join(dir, "components", l), { recursive: true });
 

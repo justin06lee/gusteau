@@ -1,0 +1,222 @@
+// The design sheet (/design), written by `gusteau sheet init`: everything this front end is made of, smallest
+// first: tokens, atoms, molecules, organisms, templates and the pages themselves. Every specimen is the real
+// component with sample data, drawn by the real stylesheet; the tokens are read from that stylesheet as it
+// stands, so the sheet cannot drift from the app. Each item takes a verdict and notes, kept in the review file
+// (design/review.json) through /api/design/review; the agent answers there and the page polls, so its replies
+// show up. With no endpoint (a static build) notes stay in this browser, and "Copy review" hands them over.
+//
+// Fill the levels with the project's own pieces: one <Item> per component, its id the component's library slug
+// (`gusteau component list`), so `gusteau check` can tell which are missing. When the UI changes, change this
+// sheet in the same commit.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import "./sheet.css";
+
+// ── the review: a verdict and a thread per item ──────────────────────────────
+
+type Verdict = "approve" | "change" | "discuss";
+type Note = { author: "you" | "claude"; text: string; at: string; images?: string[] };
+type Thread = { verdict?: Verdict | null; thread: Note[] };
+type Review = { items: Record<string, Thread> };
+
+const API = "/api/design/review";
+const KEPT = "design-review"; // the review kept in this browser when there is no endpoint
+let review: Review = { items: {} };
+let online = true;
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((l) => l());
+
+async function load() {
+  try {
+    const r = await fetch(API);
+    if (!r.ok) throw new Error(String(r.status));
+    review = await r.json();
+    online = true;
+  } catch {
+    online = false;
+    review = JSON.parse(localStorage.getItem(KEPT) ?? '{"items":{}}');
+  }
+  tell();
+}
+
+async function say(id: string, change: { verdict?: Verdict | null; text?: string; images?: string[] }) {
+  if (online) {
+    const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, ...change }) });
+    if (r.ok) { review = await r.json(); return tell(); }
+    online = false;
+  }
+  const item = (review.items[id] ??= { thread: [] });
+  if (change.verdict !== undefined) item.verdict = change.verdict;
+  if (change.text?.trim() || change.images?.length) item.thread.push({ author: "you", text: change.text?.trim() ?? "", at: new Date().toISOString(), images: change.images });
+  localStorage.setItem(KEPT, JSON.stringify(review));
+  tell();
+}
+
+/** The review as markdown, to paste into a chat when the sheet has no endpoint. */
+const asMarkdown = () =>
+  Object.entries(review.items).map(([id, t]) => [`## ${id}${t.verdict ? ` (${t.verdict})` : ""}`, ...t.thread.map((m) => `- ${m.author}: ${m.text}`)].join("\n")).join("\n\n");
+
+function useReview() {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    const l = () => setN((n) => n + 1);
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  }, []);
+  return review;
+}
+
+const VERDICTS: [Verdict, string][] = [["approve", "Looks right"], ["change", "Change it"], ["discuss", "Discuss"]];
+
+// A note is sent on Enter or on leaving the box; until then it is kept in this browser, so a reload loses nothing.
+function ReviewBox({ id }: { id: string }) {
+  const item = useReview().items[id] ?? { thread: [] };
+  const draft = `design-draft:${id}`;
+  const [text, setText] = useState(() => localStorage.getItem(draft) ?? "");
+  const [pics, setPics] = useState<string[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const sending = useRef(false);
+  const edit = (v: string) => (setText(v), v ? localStorage.setItem(draft, v) : localStorage.removeItem(draft));
+  const addPics = (files: FileList) =>
+    [...files].filter((f) => f.type.startsWith("image/")).forEach((f) => {
+      const r = new FileReader();
+      r.onload = () => setPics((p) => [...p, String(r.result)]);
+      r.readAsDataURL(f);
+    });
+  const send = async () => {
+    if ((!text.trim() && !pics.length) || sending.current) return;
+    sending.current = true;
+    await say(id, { text, images: pics });
+    edit("");
+    setPics([]);
+    sending.current = false;
+  };
+  const shot = (src: string) => (src.startsWith("data:") ? src : `/api/design/shot?name=${encodeURIComponent(src)}`);
+  return (
+    <div className="d-review">
+      <div className="d-verdicts">
+        {VERDICTS.map(([v, label]) => (
+          <button key={v} className={item.verdict === v ? "on" : ""} onClick={() => say(id, { verdict: item.verdict === v ? null : v })}>{label}</button>
+        ))}
+      </div>
+      {item.thread.map((m, i) => (
+        <div key={i} className={`d-note ${m.author}`}>
+          <b>{m.author === "you" ? "You" : "Claude"}</b>{m.text}
+          {m.images?.length ? <div className="d-note-pics">{m.images.map((src) => <img key={src} src={shot(src)} alt="" onClick={() => open(shot(src))} />)}</div> : null}
+        </div>
+      ))}
+      {pics.length > 0 && <div className="d-note-pics">{pics.map((src, i) => <img key={i} src={src} alt="" title="Remove" onClick={() => setPics((p) => p.filter((_, j) => j !== i))} />)}</div>}
+      <input
+        className={`d-line ${dropping ? "dropping" : ""}`}
+        value={text}
+        placeholder="A note on this… (paste or drop a picture)"
+        onChange={(e) => edit(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && send()}
+        onBlur={() => !pics.length && send()}
+        onPaste={(e) => e.clipboardData.files.length && (e.preventDefault(), addPics(e.clipboardData.files))}
+        onDragOver={(e) => (e.preventDefault(), setDropping(true))}
+        onDragLeave={() => setDropping(false)}
+        onDrop={(e) => (e.preventDefault(), setDropping(false), addPics(e.dataTransfer.files))}
+      />
+    </div>
+  );
+}
+
+// ── the frame of the sheet ───────────────────────────────────────────────────
+
+const LEVELS = {
+  tokens: ["Tokens", "Every color, space, size, radius and duration the app may use. A value that is not here does not belong in a rule."],
+  atoms: ["Atoms", "The smallest working pieces: icons, controls, fields."],
+  molecules: ["Molecules", "Atoms put together into one thing that does one job."],
+  organisms: ["Organisms", "Sections of a page: molecules working together."],
+  templates: ["Templates", "The pages' skeletons, with their proportions."],
+  pages: ["Pages", "The real pages, live."],
+} as const;
+
+function Level({ id, children }: { id: keyof typeof LEVELS; children: ReactNode }) {
+  const [title, note] = LEVELS[id];
+  return (
+    <section className="d-level" id={id}>
+      <h2>{title}</h2>
+      <p>{note}</p>
+      <div className="d-items">{children}</div>
+    </section>
+  );
+}
+
+export function Item({ id, title, note, wide = false, children }: { id: string; title: string; note?: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <section className={`d-item ${wide ? "wide" : ""}`} id={id}>
+      <header>
+        <h3>{title}</h3>
+        {note && <p>{note}</p>}
+      </header>
+      <div className="d-specimen">{children}</div>
+      <ReviewBox id={id} />
+    </section>
+  );
+}
+
+/** Every custom property the stylesheet sets on :root, read as it stands. */
+function rootVars(): string[] {
+  const names = new Set<string>();
+  for (const sheet of [...document.styleSheets]) {
+    let rules: CSSRuleList;
+    try { rules = sheet.cssRules; } catch { continue; } // another origin's sheet
+    for (const r of [...rules]) if (r instanceof CSSStyleRule && /(^|,)\s*:root\b/.test(r.selectorText)) for (const p of [...r.style]) if (p.startsWith("--")) names.add(p);
+  }
+  return [...names];
+}
+const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function Token({ name, children }: { name: string; children?: ReactNode }) {
+  return <div className="d-token">{children}<code>{name}</code><span>{value(name)}</span></div>;
+}
+
+/** The token level, grouped by name, drawn from the stylesheet itself. */
+function Tokens() {
+  const [vars, setVars] = useState<string[]>([]);
+  useEffect(() => setVars(rootVars()), []);
+  const group = (re: RegExp) => vars.filter((v) => re.test(v));
+  return (
+    <Level id="tokens">
+      <Item id="tokens-color" title="Color" wide>{group(/color|^--(bg|ink|tone|surface|muted|accent)/).map((t) => <Token key={t} name={t}><i className="d-swatch" style={{ background: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-space" title="Space">{group(/space|^--s-/).map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-type" title="Type">{group(/type|^--t-/).map((t) => <Token key={t} name={t}><span style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
+      <Item id="tokens-shape" title="Shape">{group(/radius|^--r-/).map((t) => <Token key={t} name={t}><i className="d-shape" style={{ borderRadius: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-motion" title="Motion and the rest">{group(/duration|easing|leading|target|font/).map((t) => <Token key={t} name={t} />)}</Item>
+    </Level>
+  );
+}
+
+// ── the sheet ────────────────────────────────────────────────────────────────
+
+export function Design() {
+  const [, setN] = useState(0);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => document.visibilityState === "visible" && load(), 5_000);
+    const l = () => setN((n) => n + 1);
+    listeners.add(l);
+    return () => (clearInterval(t), void listeners.delete(l));
+  }, []);
+  return (
+    <div className="design">
+      <header className="d-head">
+        <h1>__NAME__ design sheet</h1>
+        <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet. Give each a verdict or a note; Claude answers in the same thread.</p>
+        <nav>{Object.entries(LEVELS).map(([id, [title]]) => <a key={id} href={`#${id}`}>{title}</a>)}</nav>
+        {!online && <p className="d-offline">No review endpoint: notes are kept in this browser. <button className="d-copy" onClick={() => navigator.clipboard.writeText(asMarkdown())}>Copy review</button></p>}
+      </header>
+
+      <Tokens />
+      <Level id="atoms">{/* <Item id="<slug>" title="…" note="what it is and why it looks so"><Button>Save</Button></Item> */}</Level>
+      <Level id="molecules">{null}</Level>
+      <Level id="organisms">{null}</Level>
+      <Level id="templates">{null}</Level>
+      <Level id="pages">
+        {/* each page live, at half size */}
+        <Item id="pages-home" title="Home" wide><div className="d-page"><iframe src="/" title="Home" /></div></Item>
+      </Level>
+    </div>
+  );
+}

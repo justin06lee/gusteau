@@ -23,14 +23,18 @@ Needs [bun](https://bun.sh) 1.1 or later.
 bun add -g gusteau
 ```
 
-Or from a clone, `make` builds a single binary at `dist/gusteau` and copies it to `~/.local/bin`. `make update` rebuilds and replaces it. To run from source, use `bun src/cli.ts <command>`.
+Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `~/.local/bin`, and installs the agent skill with [bmo](https://github.com/justin06lee/bmo). `make update` rebuilds and replaces both. To run from source, use `bun src/cli.ts <command>`.
+
+## The skill
+
+`skill/gusteau` is an agent skill (a `SKILL.md` any bmo-supported harness can load). It fires whenever an agent builds or changes a front end. The agent reads `gusteau review` and `gusteau brief` first, then builds to the tokens. It keeps a design sheet of every piece in step with the code, runs `check` and `taste`, answers the user's notes on the sheet, and records the taste in those notes. `make` installs it; elsewhere, `bmo add justin06lee/gusteau/skill/gusteau`.
 
 ## Two layers
 
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules, your preferences, reference sheets |
-| Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, `review.json`, project preferences, the component library |
+| Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, project preferences, the component library; the design sheet and its `review.json` live beside the code (`design/` unless `project.yaml` says otherwise) |
 
 Global sets the limits and the project picks the values. "Spacing sits on a 4px grid" is global; "spacing is 4, 8, 12, 20, 32" belongs to the project. When they disagree, the task request wins over the project, the project over global, and global over the built-in preset. A `hard` preference can't be overridden by a softer one.
 
@@ -43,7 +47,7 @@ gusteau check
 gusteau taste index.html
 ```
 
-`init` writes `.gusteau/` for the project: tokens (color, type, spacing, radius), a `DESIGN.md` with the goal and principles, a decision log and an empty library. Each project gets its own values. A new project doesn't reuse an earlier one's accent or fonts. Fonts are picked for what the request and your global preferences ask for ("calm", "editorial", "a bakery"), and the reason goes into `DESIGN.md` and a proposed decision you can accept or change. Asking for room ("spacious", "breathing room", a landing page) adds wider spacing steps (96, 128) and two larger type sizes. "A recipe box called Mise" names the project Mise; otherwise it takes the folder's name.
+`init` writes `.gusteau/` for the project: tokens (color, type, spacing, radius), a `DESIGN.md` with the goal and principles, a decision log and an empty library. The scales have a few steps, each with a job: five spaces (4, 8, 16, 24, 48), three radii and four type sizes. Each project gets its own values. A new project doesn't reuse an earlier one's accent or fonts. Fonts are picked for what the request and your global preferences ask for ("calm", "editorial", "a bakery"), and the reason goes into `DESIGN.md` and a proposed decision you can accept or change. Asking for room ("spacious", "breathing room", a landing page) adds two wider spacing steps (64, 96) and two larger type sizes. "A recipe box called Mise" names the project Mise; otherwise it takes the folder's name.
 
 Each project has a kind: `product` (the default, and what any project that never declared one is), `marketing` or `terminal`. `init` reads it from the request ("a TUI", "a landing page") or takes `--kind`; `gusteau kind terminal` changes it later. The kind decides which rules bend: a terminal app drops the web rules (body size, tap targets, font families, transitions, radius, the 4px grid), and a marketing page may use more color for atmosphere without `taste` calling it loud. A rule or preference can also list its own `kinds:`.
 
@@ -78,6 +82,26 @@ The limits come from your preferences, matched by their words. A preference abou
 
 It needs a Chromium for playwright-core: `bunx playwright install chromium`, or an installed Google Chrome.
 
+## The design sheet
+
+```sh
+gusteau sheet init --stack react-bun --dir web/design
+gusteau sheet init --stack html
+gusteau sheet serve
+```
+
+Every front end gets a design sheet: one page with everything it is made of, smallest first. It starts with the tokens, read live from the stylesheet, then atoms, molecules, organisms, templates, and the pages themselves as live frames. Each item is the real component with sample data, drawn by the real stylesheet, so the sheet can't drift from the app. Under each one, the user picks a verdict ("Looks right", "Change it", "Discuss") and writes notes. They can paste or drop pictures into a note. The notes are kept in `design/review.json`, and the page polls it, so the agent's replies show up.
+
+`sheet init --stack react-bun` writes a `Design.tsx` to route at `/design`, its stylesheet, and the review endpoint (`review-handler.ts`, a few lines to mount in a Bun server). `--stack html` writes one HTML file instead, and `sheet serve` serves the project with the endpoint on 127.0.0.1:4747. With no endpoint at all, notes stay in the browser and a **Copy review** button hands them over. The sheet's own frame uses only the exported tokens. `init` notes where the sheet and its review file are in `.gusteau/project.yaml`. From then on, `check` reports library components that have no item on the sheet.
+
+```sh
+gusteau review
+gusteau review show atoms-buttons
+gusteau review reply atoms-buttons "Ghost buttons now: words alone, a tone on hover." --applied p-1a2b3c
+```
+
+`review` lists what changed since the agent last looked: the user's notes after its last reply, and new verdicts. A note that is only thanks is marked `[praise]`, and a stray keystroke `[fragment]`. `reply` answers a thread as Claude. `--applied` names the preferences the change was made for. When the user then marks the item "Looks right" or thanks you for it, those preferences gain evidence on their own.
+
 ## Teaching it
 
 ```sh
@@ -86,9 +110,24 @@ gusteau learn --from-project
 gusteau reject --tried "Outlined pills" --said "too busy" --instead "ghost buttons"
 gusteau candidates
 gusteau promote <id>
+gusteau demote <id>
 ```
 
-Each preference keeps what it says, why, what to do instead, its scope and its strength. A rejection is its own record (`rejections.yaml`, project or `--scope global`): what was tried, what you said, what was chosen instead and when. `--from-project` reads the project's `review.json` and `DECISIONS.md`; a decision with `Status: rejected` or a review item with verdict `reject` becomes a rejection. A project preference that shows up in two or more projects becomes a candidate for your global taste, and it moves there only when you `promote` it.
+Each preference keeps what it says, why, what to do instead, its scope and its strength, plus its evidence: each time the user showed it (the project, the sheet item, their words, the verdict). Strength follows the evidence. Said once, a preference leans; said twice, or with "hate", "never" or "always", it is strong; four times, it is hard. Recording taste from a note looks like this:
+
+```sh
+gusteau learn --says "Fewer steps on every scale" --item tokens-space --quote "way too many sizes, cut it down" --topic scale.few
+gusteau learn --supports p-1a2b3c --item tokens-type --quote "way too many sizes, cut it down"
+gusteau learn --against p-1a2b3c --quote "actually no"
+gusteau learn --says "The mark alone" --replaces p-4d5e6f --quote "nah take the ring of text off"
+gusteau prefs
+```
+
+`learn` prints the preferences that look like the new one, so evidence goes to the one already kept instead of a copy. The `--topic` (`area.idea`) is how the same taste is recognised across projects. Most notes are fixes to one item ("slightly less padding"), not taste. Telling the two apart is the agent's call, and the skill says how. `--against` records the user going the other way: a project preference with nothing left for it is retired. `--replaces` records a change of mind. The old preference is kept but leaves the brief. If the old one is global taste, the new one becomes an exception for this project.
+
+Taste two or more projects agree on, which no project went against, becomes global on its own, and the command that caused it says so. `demote <id>` undoes it, and it stays down until you `promote` it. Global taste that two projects go against is demoted the same way. Something said as general ("in general", "every project", "from now on") goes global at once, as does `--scope global`.
+
+A rejection is its own record (`rejections.yaml`, project or `--scope global`): what was tried, what you said, what was chosen instead and when. `--from-project` reads `DECISIONS.md`: an accepted decision becomes a project preference, and a rejected one, like a review item with verdict `reject`, becomes a rejection. It doesn't turn the review's notes into preferences word for word; `gusteau review` hands those to the agent. `candidates` lists taste held in two or more projects that something holds back from global, and `promote` moves one by hand.
 
 ## References
 
@@ -134,7 +173,7 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `learn`, `reject`, `ref_lookup`, `ref_template`, `ref_save`, `component_search`, `component_add` and `primer`.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `sheet_init`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save`, `component_search`, `component_add` and `primer`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 

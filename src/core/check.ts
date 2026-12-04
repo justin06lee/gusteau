@@ -4,6 +4,7 @@ import { componentFailures, loadComponents } from "./components";
 import { EXPORT_MARK } from "./export";
 import { loadKind, rulesFor } from "./kind";
 import { loadRules, type Rule } from "./rules";
+import { sheetFailures } from "./sheet";
 import { readText, walk } from "./store";
 import { TASTE_RULES } from "./taste";
 import { type Failure, loadTokens, tokensPath, validateTokens } from "./tokens";
@@ -173,7 +174,8 @@ export async function check(opts: { root?: string; tokens?: string; rules?: Rule
     failures.push(...lint(root, source.values, [source.path], scanned));
     if (!opts.tokens) failures.push(...validateTokens(source.values as any, rules));
   }
-  failures.push(...componentFailures(loadComponents(root), opts.tokens ? null : (source?.values as any), root));
+  const components = loadComponents(root);
+  failures.push(...componentFailures(components, opts.tokens ? null : (source?.values as any), root), ...sheetFailures(components, root));
   failures.sort((a, b) => b.severity - a.severity || a.where.localeCompare(b.where, undefined, { numeric: true }));
   return { failures, coverage: coverage(rules), passed: failures.length === 0, scanned };
 }
