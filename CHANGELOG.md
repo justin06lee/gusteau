@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The AGENTS.md snippet calls the sheet the app's own page and points agents at `gusteau sheet audit`.
+
 ## 0.5.0
 
 - **The design sheet covers the whole app.** `gusteau sheet audit` reads the code for everything a sheet must show and says what it doesn't show yet:
