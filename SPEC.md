@@ -94,12 +94,13 @@ A rule (global, `rules.yaml`) is a checkable constraint with an id, a short
 statement, and optional numeric bounds (`min`, `max`, `step`).
 
 Components are mycelium's (`myc`), not gusteau's: the component library was retired
-in 0.4.0. With `myc` on the PATH and a `.mycelium/`, gusteau reads `myc sheet --json`
-(`items[]` with `slug, name, level, verdict, approved, changed: { own, other, before }`,
-and `inbox[]` of components in the code not on the sheet): `review` lists `changed`,
-`check` reports `inbox` (`sheet.inbox`) and items with no level (`sheet.level`), `brief`
-lists items by level, and `sheet init` records `sheetBy: mycelium` instead of writing
-a sheet. An approval's snapshot (`items[id].approved`) passes through the review file.
+in 0.4.0. The design sheet is gusteau's, the app's own page; what it must show comes
+from the code (`sheet audit`), not from a registry. With `myc` on the PATH and a
+`.mycelium/`, gusteau reads `myc sheet --json` (`items[]` with
+`slug, name, level, verdict, approved, changed: { own, other, before }`): `review` and
+`brief` list `changed`. Item ids are mycelium's slugs. An approval's snapshot
+(`items[id].approved`) passes through the review file. A 0.4 project's
+`sheetBy: mycelium` is taken out by `sheet init`.
 
 ## Commands
 
@@ -127,11 +128,30 @@ a sheet. An approval's snapshot (`items[id].approved`) passes through the review
   reads DECISIONS.md (and review items with verdict `reject`).
 - `prefs` lists kept taste; `candidates` lists groups held back from global;
   `promote <id>` and `demote <id>` move taste by hand.
-- `sheet init [--stack react-bun|html] [--dir design]` writes the design sheet
-  (a React page or one HTML file), its frame's stylesheet (tokens only), the
-  review endpoint, the exported tokens and an empty review file, and records
-  the sheet and review paths in project.yaml. `sheet serve` serves the project
-  and the endpoint on 127.0.0.1 for a sheet with no server.
+- `sheet init [--stack next|vite|react-bun|html] [--dir <folder>]` writes the
+  design sheet as the app's own page, for the stack `package.json` names
+  (Next: `src/design/Design.tsx`, a dev-only `app/design/page.tsx` and
+  `app/api/design/[...path]/route.ts`; Vite: `src/design/` with `main.tsx`,
+  `vite-plugin.ts`, and `design.html` at the root; react-bun: `design/Design.tsx`
+  and the handler; html: `design/sheet.html` and `tokens.css`). Each also gets
+  the frame's stylesheet (the tokens as `--d-*`), `fonts.css`, the review
+  handler and an empty review file (`design/review.json`). It imports the
+  stylesheets the app's entry imports, records the sheet and review paths in
+  project.yaml, and prints what is left to wire. A native app (an `.xcodeproj`
+  or `Package.swift`) gets no template. `sheet serve` serves the project and
+  the endpoint on 127.0.0.1 for a sheet with no server.
+- `sheet audit [--json]` reads the code for what a sheet must show: exported
+  components (PascalCase functions and consts in .tsx/.jsx, .vue and .svelte
+  files, SwiftUI views), pages (Next app/ and pages/, SvelteKit, Astro, static
+  .html; an app's index.html entry is `/`) and icons (an icons file or folder,
+  `…Icon`, icon-library imports, SF Symbols), each with a guessed level. It
+  marks each shown or not, from the sheet's files (project.yaml `sheet:`, else
+  a Design.tsx / DesignSheet.swift / sheet.html in the code): imported (any
+  name, or a whole module), or named and not declared by the sheet itself; a
+  page when its route is framed (`[param]` takes a segment); an icon when
+  named. `gusteau-sheet-skip: A, B — why` lines leave pieces off on purpose.
+  It also lists items with no note and ids used twice. Exit 1 until a sheet
+  exists and shows everything.
 - `review` lists the user's notes after Claude's last reply and new verdicts,
   marking thanks `[praise]` and stray keystrokes `[fragment]`. A verdict turned
   to approve, or thanks not yet taken in, adds evidence to the prefs the item
@@ -152,8 +172,8 @@ pictures as data URLs, saved under `shots/` beside the file), GET
 - `ref <name>` returns a saved reference sheet, or `not found`.
   `ref save <name> <file>` stores one written from the template.
 - `check` lints code for values that aren't tokens (CSS, JS/TS/JSX/TSX, QML,
-  HTML, Vue, Svelte), with mycelium, reports components not on the design sheet or with
-  no level, and
+  HTML, Vue, Svelte), reports the sheet's gaps (`sheet.none` for a front end
+  with no sheet, `sheet.missing`, `sheet.note`, `sheet.duplicate`), and
   reports failures ranked by severity plus where each rule is checked (code,
   tokens.json only, the rendered page via `taste`, unchecked). Exit code 1 when
   anything fails, so a loop can run until it passes.

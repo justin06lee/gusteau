@@ -5,8 +5,13 @@
      Each item takes a verdict and notes, kept in the review file through /api/design/review (`gusteau sheet serve`
      runs one, or mount the handler in the app's server); the agent answers there and the page polls. With no
      endpoint, notes stay in this browser and "Copy review" hands them over.
-     One <section class="d-item" data-item="<slug>"> per component, its id the component's slug. (With mycelium,
-     `myc play` is the sheet instead, and this file isn't written.) When the UI changes, change this sheet with it. -->
+     It is done when it shows everything: `gusteau sheet audit` lists every page, component and icon the code has
+     that isn't on it yet. One <section class="d-item" data-item="<slug>" data-title="…" data-note="…"> per piece,
+     a note on each. Helpers: .d-stage (room for a menu to open into), .d-state (a state with its name under it),
+     .d-icons (every icon by name), .d-template (a page's regions), .d-page (a page live); data-example on a
+     button or form shows "This is an example" instead of sending. A piece that draws nothing of its own is named
+     on a skip line, with why: "gusteau-sheet-skip: Analytics — it draws nothing" in a comment of its own. When the UI changes,
+     change this sheet with it. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -52,7 +57,7 @@
   <section class="d-level" id="pages">
     <h2>Pages</h2><p>The real pages, live.</p>
     <div class="d-items">
-      <section class="d-item wide" data-item="pages-home" data-title="Home"><div class="d-page"><iframe src="../index.html" title="Home"></iframe></div></section>
+      <section class="d-item wide" data-item="page-home" data-title="Home" data-note="The first page: what it leads with and why."><div class="d-page"><iframe src="../index.html" title="Home"></iframe></div></section>
     </div>
   </section>
 </div>
@@ -125,19 +130,42 @@ function tokens() {
   for (const s of document.styleSheets) { let rules; try { rules = s.cssRules; } catch { continue; } for (const r of rules) if (r.selectorText && /(^|,)\s*:root\b/.test(r.selectorText)) for (const p of r.style) if (p.startsWith("--")) names.add(p); }
   const all = [...names], value = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const token = (n, sample) => el("div", { className: "d-token" }, sample, el("code", { textContent: n }), el("span", { className: "d-value", textContent: value(n) }));
-  const item = (id, title, re, sample, wide) => {
-    const sec = el("section", { className: `d-item${wide ? " wide" : ""}` }, ...all.filter((n) => re.test(n)).map((n) => token(n, sample?.(n))));
-    Object.assign(sec.dataset, { item: id, title });
+  // grouped by what each value is, each name in one group only
+  const taken = new Set();
+  const pick = (test) => all.filter((n) => !taken.has(n) && test(n, value(n))).map((n) => (taken.add(n), n));
+  const item = (id, title, names, sample, wide, note) => {
+    const sec = el("section", { className: `d-item${wide ? " wide" : ""}` }, ...names.map((n) => token(n, sample?.(n))));
+    Object.assign(sec.dataset, { item: id, title, note });
     return sec;
   };
   const i = (cls, style) => Object.assign(el("i", { className: cls }), { style });
+  const color = pick((n, v) => /^(#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|oklab\(|lab\(|lch\(|color\()/i.test(v));
+  const type = pick((n) => /font-?size|^--(fs|t|type|text)-/.test(n));
+  const space = pick((n) => /space|gap|inset|pad|^--s-\d/.test(n));
+  const shape = pick((n) => /radius|corner|^--r-/.test(n));
+  const motion = pick((n, v) => /duration|ease|easing|motion|transition|delay/.test(n) || /^\d+m?s$/.test(v));
+  const rest = pick(() => true);
   document.querySelector("[data-tokens]").append(
-    item("tokens-color", "Color", /color|^--(bg|ink|tone|surface|muted|accent)/, (n) => i("d-swatch", `background: var(${n})`), true),
-    item("tokens-space", "Space", /space|^--s-/, (n) => i("d-bar", `width: var(${n})`)),
-    item("tokens-type", "Type", /type|^--t-/, (n) => Object.assign(el("span", { className: "d-type", textContent: "The quick brown fox" }), { style: `font-size: var(${n})` }), true),
-    item("tokens-shape", "Shape", /radius|^--r-/, (n) => i("d-shape", `border-radius: var(${n})`)),
-    item("tokens-motion", "Motion and the rest", /duration|easing|leading|target|font/));
+    item("tokens-color", "Color", color, (n) => i("d-swatch", `background: var(${n})`), true, "What each color is for: the ground, the surfaces on it, the text and its quieter tones, the accent and what it marks."),
+    item("tokens-type", "Type", type, (n) => Object.assign(el("span", { className: "d-type", textContent: "The quick brown fox" }), { style: `font-size: var(${n})` }), true, "Each size and where it is used."),
+    item("tokens-space", "Space", space, (n) => i("d-bar", `width: var(${n})`), false, "The rhythm: within a thing, between related things, inside a panel, between regions."),
+    item("tokens-shape", "Shape", shape, (n) => i("d-shape", `border-radius: var(${n})`), false, "Which corner goes on what."),
+    item("tokens-motion", "Motion", motion, null, false, "How things move: what fades, how long, which easing."),
+    ...(rest.length ? [item("tokens-other", "Faces, sizes and the rest", rest, null, true, "Font families, line heights, sizes, shadows.")] : []));
 }
+
+// an example action shows this instead of sending or leaving the page
+let toastTimer = 0;
+document.addEventListener("click", (e) => {
+  const t = e.target.closest?.("[data-example]");
+  if (!t) return;
+  e.preventDefault();
+  document.querySelector(".d-toast")?.remove();
+  document.body.append(el("div", { className: "d-toast", role: "status", textContent: t.dataset.example || "This is an example, so nothing was sent" }));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => document.querySelector(".d-toast")?.remove(), 2400);
+}, true);
+document.addEventListener("submit", (e) => { if (e.target.closest("[data-example]")) e.preventDefault(); }, true);
 
 tokens();
 for (const sec of document.querySelectorAll("[data-item]")) (frame(sec), box(sec));

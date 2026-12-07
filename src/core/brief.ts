@@ -1,12 +1,12 @@
 import { join, relative } from "node:path";
-import { LEVELS, mycSheet } from "./myc";
+import { audit, coverageLine } from "./audit";
+import { mycSheet } from "./myc";
 import { FORM_NOTES, KIND_NOTES, loadForm, loadKind, rulesFor, type Kind } from "./kind";
-import { loadProject, platformOf, platformRoots, productRoot } from "./project";
+import { platformOf, platformRoots, productRoot } from "./project";
 import { parseDecisions, effectivePrefs, type Pref } from "./prefs";
 import { effectiveRejections, type Rejection } from "./rejections";
 import { DEFAULT_RULES, loadRules, type Rule } from "./rules";
 import { loadReview } from "./review";
-import { sheetFiles } from "./sheet";
 import { projectDir, readText } from "./store";
 import { loadTokens, type Tokens } from "./tokens";
 
@@ -67,16 +67,17 @@ export function compileBrief(root = process.cwd()): string {
   const { global, project, platform: own } = effectivePrefs(root, kind);
   const rejections = effectiveRejections(root, kind);
   const decisions = parseDecisions(readText(join(dir, "DECISIONS.md")) ?? "").filter((d) => /accept/i.test(d.status));
-  // the components are mycelium's, when it is here: by level, and which changed since the user approved them
+  // what the front end is made of and how much of it the sheet shows; with mycelium, what changed since approved
   const myc = mycSheet(root);
-  const components = myc?.items ?? [];
+  const changed = (myc?.items ?? []).filter((c) => c.changed);
+  const sheetAudit = audit(root);
   const form = loadForm(root);
   const rules = rulesFor(loadRules(), kind, form);
   const waiting = Object.values(loadReview(root).items).filter((i) => {
     const t = i.thread ?? [];
     return t.length && t[t.length - 1]!.author === "you";
   }).length;
-  const sheet = sheetFiles(root).map((f) => relative(root, f)).join(", ");
+  const sheet = sheetAudit.sheet.map((f) => relative(root, f)).join(", ");
   const out: string[] = ["# Design brief"];
   const add = (title: string, lines: string[]) => lines.length && out.push("", `## ${title}`, ...lines);
 
@@ -90,11 +91,8 @@ export function compileBrief(root = process.cwd()): string {
   add("Taste", global.map(prefLine));
   const here = [
     ...(tokens ? [`- Tokens in ${platform ? "this platform's " : ""}.gusteau/tokens.json: ${summarize(tokens, kind)}. Every ${kind === "terminal" ? "color" : "size, color and duration"} comes from there.`] : []),
-    ...LEVELS.flatMap((l) => {
-      const names = components.filter((c) => c.level === l).map((c) => c.name);
-      return names.length ? [`- ${l}s: ${names.join(", ")}`] : [];
-    }),
-    ...(components.some((c) => c.changed) ? [`- Changed since the user approved them: ${components.filter((c) => c.changed).map((c) => c.name).join(", ")}. \`gusteau review\` has what changed.`] : []),
+    ...(sheetAudit.pieces.length && sheet ? [`- The design sheet (${sheet}) shows ${coverageLine(sheetAudit)}.${sheetAudit.missing.length ? " `gusteau sheet audit` lists the rest; put each on it." : ""}`] : []),
+    ...(changed.length ? [`- Changed since the user approved them: ${changed.map((c) => c.name).join(", ")}. \`gusteau review\` has what changed.`] : []),
   ];
   const shared = [...project.map(prefLine), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
   if (platform) {
@@ -117,12 +115,14 @@ export function compileBrief(root = process.cwd()): string {
     ...(waiting ? [`- ${waiting} item${waiting === 1 ? "" : "s"} on the design sheet ha${waiting === 1 ? "s" : "ve"} notes waiting: \`gusteau review\`.`] : []),
     !platform && platforms.length
       ? "- Each platform has its own design sheet (`gusteau sheet init --platform <name>`): the real components, a verdict and a thread per item. Change a platform's sheet with its code; never merge the platforms into one sheet."
-      : loadProject(root).sheetBy === "mycelium" || myc
-        ? "- The design sheet is mycelium's: `myc play` shows every component live with its verdict and thread, and the approved version beside one that changed. Every piece of UI goes on it: `myc add <slug> <file#Symbol> --level atom|molecule|organism|template|page`."
-        : `- Every piece of UI is an item on the design sheet${sheet ? ` (${sheet})` : " (`gusteau sheet init` makes one)"}: the real component, its verdict and its thread. Change the sheet with the code.`,
+      : sheet
+        ? `- Every piece of UI is an item on the design sheet (${sheet}): the real component with sample data, a note, its verdict and its thread. Change the sheet with the code; \`gusteau sheet audit\` says what it doesn't show yet.`
+        : sheetAudit.pieces.length
+          ? `- This front end has no design sheet yet: \`gusteau sheet init\`, then put every piece on it (\`gusteau sheet audit\` lists ${sheetAudit.pieces.length}).`
+          : "- Every piece of UI goes on the design sheet (`gusteau sheet init` makes one): the real component, a note, its verdict and its thread. Change the sheet with the code.",
     "- `gusteau review` lists the user's new notes and verdicts. Act on them, answer each with `gusteau review reply <item> \"...\" --applied <pref ids>`, and record the taste in them in their words: `gusteau learn --says \"...\" --item <item> --quote \"...\" --topic <topic>`. When they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
     "- When the request names another company's or product's look, `gusteau ref <name>` returns its saved sheet; if there is none, research that design and save one with `gusteau ref save <name> <file>` (`gusteau ref template` prints the outline).",
-    ...(myc ? ["- `myc search <words>` finds components already built; reuse one before making another."] : []),
+    ...(myc ? ["- `myc search <words>` finds components already built; reuse one before making another. A sheet item's id is the component's mycelium slug."] : []),
     "- `gusteau primer <name>` has the design basics.",
   ]);
   return out.join("\n") + "\n";

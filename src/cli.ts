@@ -12,6 +12,8 @@ import { FORMS, platformOf, platformRoots, resolveRoot, reviewPath, type Form } 
 import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
 import { initSheet, serveSheet, STACKS, type Stack } from "./core/sheet";
+import { audit, formatAudit } from "./core/audit";
+import { projectName } from "./core/project";
 import { primer, PRIMERS } from "./core/primers";
 import { lookupRef, refTemplate, saveRef } from "./core/refs";
 import { AGENTS_SNIPPET } from "./core/agents";
@@ -28,7 +30,8 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau export [--format css|ts] [--out <file>]
   gusteau check [--root <dir>] [--tokens <file>] [--json] [--limit <n>]
   gusteau taste <file or url> [--width <px>] [--json]
-  gusteau sheet init [--stack react-bun|html] [--dir design] [--force] | sheet serve [--port 4747]
+  gusteau sheet init [--stack next|vite|react-bun|html] [--dir <folder>] [--force] | sheet serve [--port 4747]
+  gusteau sheet audit [--json]       every component, page and icon in the code, and which the sheet doesn't show
   gusteau review [--json] | review show <item> | review reply <item> "<text>" [--applied <pref ids>]
   gusteau learn --says "<taste, in their words>" [--item <sheet item> --quote "<what they said>"] [--topic <topic>]
                 [--why ..] [--instead ..] [--scope platform|project|global] [--strength hard|strong|lean] [--tags a,b] [--replaces <id>]
@@ -221,14 +224,21 @@ switch (cmd) {
       const r = (() => {
         try { return initSheet(root, { stack: o.stack as Stack | undefined, dir: o.dir, force: o.force }); } catch (e) { return fail((e as Error).message); }
       })();
-      for (const f of r.wrote) console.log(`wrote ${f}`);
-      for (const f of r.kept) console.log(`kept ${f} (--force replaces it)`);
-      console.log(`sheet ${r.sheet}\nreview ${r.review}`);
+      for (const f of r.wrote) console.log(`wrote ${relative(process.cwd(), f) || f}`);
+      for (const f of r.kept) console.log(`kept ${relative(process.cwd(), f) || f} (--force replaces it)`);
+      console.log(`sheet ${relative(process.cwd(), r.sheet)} (${r.stack})\nreview ${relative(process.cwd(), r.review)}\n\nnext:\n${r.next.map((n) => `  - ${n}`).join("\n")}`);
+    } else if (sub === "audit") {
+      // a product with platforms: each platform's sheet
+      const places = each().length ? each().map((p) => ({ name: `${projectName(root)} ${p.name}`, root: p.root })) : [{ name: [projectName(root), platformOf(root)].filter(Boolean).join(" "), root }];
+      const audits = places.map((p) => ({ name: p.name, audit: audit(p.root) }));
+      if (o.json) console.log(JSON.stringify(audits.length === 1 ? audits[0]!.audit : Object.fromEntries(audits.map((a) => [a.name, a.audit])), null, 2));
+      else console.log(audits.map((a) => formatAudit(a.audit, a.name)).join("\n\n"));
+      if (audits.some((a) => a.audit.pieces.length && (!a.audit.sheet.length || a.audit.missing.length || a.audit.noNote.length || a.audit.duplicate.length))) process.exit(1);
     } else if (sub === "serve") {
       const s = serveSheet(root, o.port ? Number(o.port) : undefined);
       console.log(`serving the design sheet and its review at ${s.url}`);
       await new Promise(() => {});
-    } else fail("sheet init | sheet serve");
+    } else fail("sheet init | sheet audit | sheet serve");
     break;
   }
   case "ref": {

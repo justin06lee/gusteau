@@ -11,7 +11,7 @@ import { globalHome, projectDir, readJson, readYaml, writeYaml } from "./store";
  */
 export type ProjectConfig = {
   kind?: string; name?: string; review?: string; sheet?: string | string[];
-  /** Who draws the design sheet, when it isn't a file here: mycelium's `myc play`. */
+  /** Left by gusteau 0.4, when `myc play` stood in for the sheet; `sheet init` takes it out. */
   sheetBy?: "mycelium";
   platforms?: Record<string, string>;
   platform?: string; form?: Form; product?: string; code?: string[];

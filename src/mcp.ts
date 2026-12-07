@@ -12,7 +12,8 @@ import { demote, isActive, loadPrefs, observe, promote } from "./core/prefs";
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, STACKS } from "./core/sheet";
 import { addPlatform } from "./core/platform";
-import { FORMS, platformRoots, resolveRoot } from "./core/project";
+import { FORMS, platformOf, platformRoots, projectName, resolveRoot } from "./core/project";
+import { audit, formatAudit } from "./core/audit";
 import { addRejection } from "./core/rejections";
 import { primer } from "./core/primers";
 import { lookupRef, refTemplate, saveRef } from "./core/refs";
@@ -24,7 +25,7 @@ const platform = z.string().optional().describe("One of the product's platforms 
 const at = (a: { root?: string; platform?: string }) => resolveRoot(a.root ?? process.cwd(), a.platform);
 
 export function server(): McpServer {
-  const s = new McpServer({ name: "gusteau", version: "0.4.0" });
+  const s = new McpServer({ name: "gusteau", version: "0.5.0" });
 
   s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform } },
     async (a) => text(compileBrief(at(a))));
@@ -69,8 +70,10 @@ export function server(): McpServer {
     description: "Answer a design sheet item's thread as Claude: what changed, and anything invented. `applied` names the prefs the change was made for, so the user's approval confirms them.",
     inputSchema: { root, platform, item: z.string(), text: z.string(), applied: z.array(z.string()).optional() },
   }, async (a) => text(JSON.stringify(reply(a.item, a.text, at(a), a.applied ?? []))));
-  s.registerTool("sheet_init", { description: "Write the project's design sheet (a React page or one HTML file), its review endpoint and review file.", inputSchema: { root, platform, stack: z.enum(STACKS).optional(), dir: z.string().optional(), force: z.boolean().optional() } },
-    async (a) => text(JSON.stringify(initSheet(at(a), { stack: a.stack, dir: a.dir, force: a.force }), null, 2)));
+  s.registerTool("sheet_init", { description: "Write the project's design sheet, the app's own page: for its stack (a Next route, a Vite dev-server page, a React page for a Bun server, or one HTML file), with its review endpoint and review file. The stack is read from package.json when left out.", inputSchema: { root, platform, stack: z.enum(STACKS).optional(), dir: z.string().optional(), force: z.boolean().optional() } },
+    async (a) => { try { return text(JSON.stringify(initSheet(at(a), { stack: a.stack, dir: a.dir, force: a.force }), null, 2)); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("sheet_audit", { description: "Every component, page and icon the front end's code has, and which of them its design sheet doesn't show yet, by the level each likely sits at. A sheet is done when this lists nothing.", inputSchema: { root, platform } },
+    async (a) => text(formatAudit(audit(at(a)), [projectName(at(a)), platformOf(at(a))].filter(Boolean).join(" "))));
   s.registerTool("reject", {
     description: "Record something the user tried and turned down, in their words, with what they chose instead.",
     inputSchema: { root, platform, tried: z.string(), said: z.string().optional(), instead: z.string().optional(), scope: z.enum(["project", "global"]).optional() },

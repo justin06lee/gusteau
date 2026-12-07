@@ -1,16 +1,15 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { productRoot } from "./project";
-import type { Failure } from "./tokens";
 
 /** The levels of the design sheet, smallest first; tokens sit before them. */
 export const LEVELS = ["atom", "molecule", "organism", "template", "page"] as const;
 export type Level = (typeof LEVELS)[number];
 
 /**
- * mycelium (`myc`) keeps a project's components: their code, where each sits on the design sheet, and the
- * approved version of each. gusteau keeps the taste, the tokens and the review. This is what `myc sheet --json`
- * says, the part gusteau reads.
+ * mycelium (`myc`) keeps a project's components: their code, and the version of each the user approved. gusteau
+ * keeps the taste, the tokens, the design sheet and its review; the sheet's item ids are mycelium's slugs. This is
+ * what `myc sheet --json` says, the part gusteau reads: what changed since the user approved it.
  */
 export type MycItem = {
   slug: string; name: string; note?: string; level: Level | null; render?: string;
@@ -42,13 +41,4 @@ export function mycSheet(root = process.cwd()): MycSheet | null {
     const s = JSON.parse(r.stdout.toString()) as MycSheet;
     return Array.isArray(s.items) ? { ...s, inbox: s.inbox ?? [] } : null;
   } catch { return null; }
-}
-
-/** What check says of the sheet: components in the code that aren't on it, and ones on it with no level. */
-export function sheetFailures(sheet: MycSheet | null): Failure[] {
-  if (!sheet) return [];
-  return [
-    ...sheet.inbox.map((c) => ({ severity: 1, rule: "sheet.inbox", where: `${c.file}#${c.symbol}`, message: "a component in the code that isn't on the design sheet", fix: `myc add ${c.suggested} ${c.file}#${c.symbol} --level <level>` })),
-    ...sheet.items.filter((i) => !i.level).map((i) => ({ severity: 1, rule: "sheet.level", where: i.slug, message: `"${i.name}" is on the sheet with no level`, fix: `myc edit ${i.slug} --level atom|molecule|organism|template|page` })),
-  ];
 }

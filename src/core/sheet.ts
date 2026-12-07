@@ -1,63 +1,137 @@
-import { existsSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
-import { hasMyc } from "./myc";
-import { exportTokens, fontsCss } from "./export";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { exportTokens, fontsCss, typeNames } from "./export";
 import { loadProject, platformOf, platformRoots, projectName, reviewPath, saveProject } from "./project";
 import { handleReview } from "./review-handler";
-import { writeJson, writeText } from "./store";
-import { loadTokens } from "./tokens";
+import { readJson, readText, writeJson, writeText } from "./store";
+import { loadTokens, type Tokens } from "./tokens";
 import designTsx from "../../templates/sheet/Design.tsx.tmpl" with { type: "text" };
 import sheetHtml from "../../templates/sheet/sheet.html" with { type: "text" };
 import sheetCss from "../../templates/sheet/sheet.css" with { type: "text" };
+import nextPage from "../../templates/sheet/next-page.tsx.tmpl" with { type: "text" };
+import nextRoute from "../../templates/sheet/next-route.ts.tmpl" with { type: "text" };
+import vitePlugin from "../../templates/sheet/vite-plugin.ts.tmpl" with { type: "text" };
+import viteMain from "../../templates/sheet/vite-main.tsx.tmpl" with { type: "text" };
+import designHtml from "../../templates/sheet/design.html.tmpl" with { type: "text" };
 // a copy of ./review-handler.ts, which the bundler can't also take as text; a test keeps the two the same
 import handlerSource from "../../templates/sheet/review-handler.ts.tmpl" with { type: "text" };
 
-export const STACKS = ["react-bun", "html"] as const;
+/** How the sheet is built: a route in a Next app, a page in a Vite app's dev server, a React page for a Bun server, or one HTML file. */
+export const STACKS = ["next", "vite", "react-bun", "html"] as const;
 export type Stack = (typeof STACKS)[number];
 
-export type SheetInit = { sheet: string; review: string; wrote: string[]; kept: string[]; by?: "mycelium" };
+export type SheetInit = { sheet: string; review: string; stack: Stack; wrote: string[]; kept: string[]; next: string[] };
+
+/** The stack a front end is built on, from its package.json: Next, Vite, React (served by Bun), else plain HTML. */
+export function detectStack(root: string): Stack {
+  const pkg = readJson<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null>(join(root, "package.json"), null);
+  const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
+  if (deps.next) return "next";
+  if (deps.vite) return "vite";
+  if (deps.react) return "react-bun";
+  return "html";
+}
 
 /**
- * Set up a project's design sheet. With mycelium (`myc` and a `.mycelium/`), the sheet is `myc play`: it is noted
- * in project.yaml and only the review file is made. Without it, write the page (a React component to route at /design, or one HTML file), its
+ * The frame's own values: the platform's tokens under names of the sheet's own (--d-*), so the frame never meets
+ * the app's variables. Without tokens, quiet neutral ones.
+ */
+export function frameCss(t: Tokens | null): string {
+  const c = t?.color ?? { bg: "#fafafa", surface: "#f0f0f0", text: "#1a1a1a", muted: "#666666", border: "#e2e2e2", accent: "#2563eb", onAccent: "#ffffff" };
+  const space = t?.space ?? [4, 8, 16, 24, 48];
+  const step = (i: number) => space[Math.min(i, space.length - 1)]!;
+  const type = t?.type ?? { body: 16, scale: [13, 16, 20, 25, 31], leading: 1.5, leadingTight: 1.2, ratio: 1.25 };
+  const names = typeNames(type as Tokens["type"]), at = (n: string, fb: number) => type.scale[names.indexOf(n)] ?? fb;
+  const r = t?.radius ?? { sm: 4, md: 8, lg: 12 };
+  const f = t?.font ?? { heading: "system-ui", body: "system-ui", mono: "ui-monospace" };
+  const vars: [string, string][] = [
+    ["bg", c.bg], ["surface", c.surface], ["text", c.text], ["muted", c.muted], ["border", c.border], ["accent", c.accent], ["on-accent", c.onAccent],
+    ["font-heading", `"${f.heading}"`], ["font-body", `"${f.body}"`], ["font-mono", `"${f.mono}"`],
+    ["t-sm", `${at("sm", type.body)}px`], ["t-body", `${type.body}px`], ["t-md", `${at("md", type.body)}px`], ["t-lg", `${at("lg", at("md", type.body))}px`],
+    ["leading", String(type.leading)], ["leading-tight", String(type.leadingTight)],
+    ...[0, 1, 2, 3, 4].map((i) => [`s-${i + 1}`, `${step(i)}px`] as [string, string]),
+    ["r-sm", `${r.sm}px`], ["r-md", `${r.md}px`], ["r-lg", `${r.lg}px`],
+    ["fast", `${t?.motion.fast ?? 120}ms`], ["ease", t?.motion.easing ?? "ease-out"],
+  ];
+  return `.design {\n${vars.map(([k, v]) => `  --d-${k}: ${v};`).join("\n")}\n}`;
+}
+
+/** A module path from one file to another, as an import writes it: relative, without its extension. */
+const importPath = (from: string, to: string) => {
+  const p = relative(dirname(from), to).split(sep).join("/").replace(/\.(tsx?|jsx?)$/, "");
+  return p.startsWith(".") ? p : `./${p}`;
+};
+
+/** The stylesheets the app's entry loads (`import "./styles.css"`), as imports from the sheet's folder. */
+function appCss(root: string, dir: string): string {
+  for (const entry of ["src/main.tsx", "src/main.jsx", "src/index.tsx", "src/index.jsx", "src/main.ts", "src/App.tsx", "web/main.tsx", "main.tsx", "index.tsx"]) {
+    const text = readText(join(root, entry));
+    if (!text) continue;
+    const css = [...text.matchAll(/^import\s+["'](\.[^"']+\.(?:css|scss|sass|less))["'];?\s*$/gm)].map((m) => resolve(root, dirname(entry), m[1]!));
+    if (css.length) return css.map((f) => `import "${relative(dir, f).split(sep).join("/").replace(/^(?!\.)/, "./")}"; // the app's own stylesheet, so specimens draw as they do in the app\n`).join("");
+  }
+  return `// import "../styles.css"; // the app's own stylesheet: specimens need it to draw as they do in the app\n`;
+}
+
+/** Where a Next app keeps its routes: src/app or app. */
+const nextAppDir = (root: string) => (existsSync(join(root, "src", "app")) ? join(root, "src", "app") : join(root, "app"));
+
+/**
+ * Set up a project's design sheet, the app's own page: with the stack's wiring (a Next route and route handler,
+ * a Vite dev-server plugin and entry, a Bun handler to mount, or one HTML file and `gusteau sheet serve`), the
  * frame's stylesheet, the review endpoint, and an empty review file; and note in project.yaml where they are.
- * Files already there are kept unless `force`.
+ * Files already there are kept unless `force`. With mycelium, item ids are its slugs; the sheet is still this page.
  */
 export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: string; force?: boolean } = {}): SheetInit {
   root = resolve(root);
-  const stack = opts.stack ?? "react-bun";
-  const dir = resolve(root, opts.dir ?? "design");
   // a platform's sheet is named for it: "Quill mobile"
   const name = [projectName(root), platformOf(root)].filter(Boolean).join(" ");
   if (!platformOf(root) && platformRoots(root).length) throw new Error(`this product has platforms (${platformRoots(root).map((p) => p.name).join(", ")}); each gets its own sheet: pass --platform <name>`);
+  if (existsSync(join(root, "Package.swift")) || readdirSync(root).some((f) => f.endsWith(".xcodeproj")))
+    throw new Error("a native app's sheet is a screen in the app itself (a debug-only view of every real component), posting notes to `gusteau sheet serve`; the skill's references/sheet.md says how. There is no template to write.");
   const set = loadProject(root);
-  // with mycelium, its playground is the sheet: every component live, the approved version beside a changed one
-  if (hasMyc(root)) {
-    const review = set.review ? resolve(root, set.review) : reviewPath(root);
-    const wrote = existsSync(review) ? [] : (writeJson(review, { items: {} }), [review]);
-    saveProject({ review: relative(root, review), sheet: undefined, sheetBy: "mycelium" }, root);
-    return { sheet: "myc play", review, wrote, kept: [], by: "mycelium" };
-  }
+  const stack = opts.stack ?? detectStack(root);
+  const src = existsSync(join(root, "src"));
+  const dir = resolve(root, opts.dir ?? ((stack === "next" || stack === "vite") && src ? "src/design" : "design"));
   const tokens = loadTokens(root);
+  const review = set.review ? resolve(root, set.review) : join(stack === "html" || stack === "react-bun" ? dir : join(root, "design"), "review.json");
+  const reviewRel = relative(root, review).split(sep).join("/");
+  const sheet = join(dir, stack === "html" ? "sheet.html" : "Design.tsx");
+  const fill = (text: string) => text
+    .replaceAll("__USE_CLIENT__", stack === "next" ? `"use client";\n\n` : "")
+    .replaceAll("__APP_CSS__", stack === "next" ? "" : appCss(root, dir))
+    .replaceAll("__REVIEW__", reviewRel)
+    .replaceAll("__NAME__", name);
   const files: [string, string][] = [
-    ...(stack === "react-bun"
-      ? [["Design.tsx", designTsx], ["review-handler.ts", handlerSource]] as [string, string][]
-      : [["sheet.html", sheetHtml as unknown as string]] as [string, string][]),
-    ["sheet.css", sheetCss],
-    ...(tokens ? [["tokens.css", exportTokens(tokens, "css")], ["fonts.css", fontsCss(tokens.font)]] as [string, string][] : []),
+    ...(stack === "html"
+      ? [[sheet, sheetHtml as unknown as string]] as [string, string][]
+      : [[sheet, designTsx], [join(dir, "review-handler.ts"), handlerSource]] as [string, string][]),
+    [join(dir, "sheet.css"), sheetCss.replace("/*__FRAME__*/", frameCss(tokens))],
+    ...(tokens ? [[join(dir, "fonts.css"), fontsCss(tokens.font)]] as [string, string][] : []),
+    ...(tokens && stack === "html" ? [[join(dir, "tokens.css"), exportTokens(tokens, "css")]] as [string, string][] : []),
   ];
+  const next: string[] = [];
+  if (stack === "next") {
+    const app = nextAppDir(root);
+    const page = join(app, "design", "page.tsx"), route = join(app, "api", "design", "[...path]", "route.ts");
+    files.push([page, nextPage.replace("__DESIGN_IMPORT__", importPath(page, sheet))], [route, nextRoute.replace("__HANDLER_IMPORT__", importPath(route, join(dir, "review-handler.ts")))]);
+    next.push("run the dev server and open /design (a production build answers not found there)");
+  } else if (stack === "vite") {
+    files.push([join(dir, "vite-plugin.ts"), vitePlugin], [join(dir, "main.tsx"), viteMain], [join(root, "design.html"), designHtml.replace("__MAIN__", relative(root, join(dir, "main.tsx")).split(sep).join("/"))]);
+    next.push(`add the review endpoint to vite.config: import { designSheet } from "${importPath(join(root, "vite.config.ts"), join(dir, "vite-plugin.ts"))}"; plugins: [..., designSheet()]`, "wrap <Design /> in main.tsx in the providers the app's entry uses, then open /design.html on the dev server");
+  } else if (stack === "react-bun") {
+    next.push(`mount the review endpoint first in the server's fetch: const r = await handleReview(req, "${reviewRel}"); if (r) return r;`, "route /design to <Design />, with the app's stylesheet loaded");
+  } else next.push("link the app's stylesheet in the sheet's <head>; `gusteau sheet serve` serves it with the review endpoint");
+  next.push("then put every piece on it: `gusteau sheet audit` lists what the code has that the sheet doesn't show yet");
   const wrote: string[] = [], kept: string[] = [];
-  for (const [file, text] of files) {
-    const path = join(dir, file);
+  for (const [path, text] of files) {
     if (existsSync(path) && !opts.force) { kept.push(path); continue; }
-    writeText(path, text.replaceAll("__NAME__", name));
+    writeText(path, fill(text));
     wrote.push(path);
   }
-  const review = set.review ? resolve(root, set.review) : join(dir, "review.json");
   if (!existsSync(review)) { writeJson(review, { items: {} }); wrote.push(review); }
-  const sheet = join(dir, stack === "react-bun" ? "Design.tsx" : "sheet.html");
-  saveProject({ review: relative(root, review), sheet: relative(root, sheet) }, root);
-  return { sheet, review, wrote, kept };
+  saveProject({ review: reviewRel, sheet: relative(root, sheet).split(sep).join("/"), sheetBy: undefined }, root);
+  return { sheet, review, stack, wrote, kept, next };
 }
 
 export function sheetFiles(root = process.cwd()): string[] {

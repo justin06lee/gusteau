@@ -4,7 +4,7 @@ import { EXPORT_MARK } from "./export";
 import { loadForm, loadKind, rulesFor } from "./kind";
 import { loadRules, type Rule } from "./rules";
 import { codeRoots, platformOf, platformRoots } from "./project";
-import { mycSheet, sheetFailures } from "./myc";
+import { audit, auditFailures } from "./audit";
 import { readText, walk } from "./store";
 import { TASTE_RULES } from "./taste";
 import { type Failure, loadTokens, tokensPath, validateTokens } from "./tokens";
@@ -177,8 +177,8 @@ export async function check(opts: { root?: string; tokens?: string; rules?: Rule
     for (const dir of codeRoots(root)) failures.push(...lint(dir, source.values, [source.path], scanned, apart));
     if (!opts.tokens) failures.push(...validateTokens(source.values as any, rules));
   }
-  // with mycelium, the sheet's gaps: components in the code that aren't on it, and ones with no level
-  failures.push(...sheetFailures(mycSheet(root)));
+  // the design sheet's gaps: a front end with no sheet, pieces of it the sheet doesn't show, items with no note
+  failures.push(...auditFailures(audit(root)));
   failures.sort((a, b) => b.severity - a.severity || a.where.localeCompare(b.where, undefined, { numeric: true }));
   return { failures, coverage: coverage(rules), passed: failures.length === 0, scanned };
 }

@@ -1,0 +1,6 @@
+// The design sheet's entry (design.html), written by `gusteau sheet init --stack vite`. Wrap <Design /> in the
+// providers the app's own entry gives its components (a store, a router, a theme), so they draw as they do there.
+import { createRoot } from "react-dom/client";
+import { Design } from "./Design";
+
+createRoot(document.getElementById("root")!).render(<Design />);
