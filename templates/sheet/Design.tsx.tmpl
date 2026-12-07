@@ -1,15 +1,17 @@
-// The design sheet (/design), written by `gusteau sheet init`: everything this front end is made of, smallest
+__USE_CLIENT__// The design sheet (/design), written by `gusteau sheet init`: everything this front end is made of, smallest
 // first: tokens, atoms, molecules, organisms, templates and the pages themselves. Every specimen is the real
-// component with sample data, drawn by the real stylesheet; the tokens are read from that stylesheet as it
+// component with sample data, drawn by the app's own stylesheet; the tokens are read from that stylesheet as it
 // stands, so the sheet cannot drift from the app. Each item takes a verdict and notes, kept in the review file
-// (design/review.json) through /api/design/review; the agent answers there and the page polls, so its replies
-// show up. With no endpoint (a static build) notes stay in this browser, and "Copy review" hands them over.
+// through /api/design/review; the agent answers there and the page polls, so its replies show up. With no
+// endpoint (a static build) notes stay in this browser, and "Copy review" hands them over.
 //
-// Fill the levels with the project's own pieces: one <Item> per component, its id the component's slug. (With
-// mycelium, `myc play` is the sheet instead, and this file isn't written.) When the UI changes, change this
-// sheet in the same commit.
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import "./fonts.css"; // the tokens' fonts, so the sheet draws in them
+// It is done when it shows everything: `gusteau sheet audit` lists every component, page and icon in the code
+// that isn't on it yet. One <Item> per piece, its id the piece's slug (mycelium's, when the project has it), a
+// note on each. A piece that draws nothing of its own is named on a skip line, with why:
+//   gusteau-sheet-skip: Providers, Telemetry — they draw nothing
+// When the UI changes, change this sheet in the same commit.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+__APP_CSS__import "./fonts.css"; // the tokens' fonts, so the sheet's frame draws in them
 import "./sheet.css";
 
 // ── the review: a verdict and a thread per item ──────────────────────────────
@@ -125,15 +127,15 @@ function ReviewBox({ id }: { id: string }) {
 // ── the frame of the sheet ───────────────────────────────────────────────────
 
 const LEVELS = {
-  tokens: ["Tokens", "Every color, space, size, radius and duration the app may use. A value that is not here does not belong in a rule."],
-  atoms: ["Atoms", "The smallest working pieces: icons, controls, fields."],
-  molecules: ["Molecules", "Atoms put together into one thing that does one job."],
-  organisms: ["Organisms", "Sections of a page: molecules working together."],
+  tokens: ["Tokens", "Every color, space, size, radius and duration the app may use, read from its stylesheet as it stands. A value that is not here does not belong in a rule."],
+  atoms: ["Atoms", "The smallest working pieces: every icon by name, buttons in every variant and state, fields, chips, switches."],
+  molecules: ["Molecules", "Atoms put together into one thing that does one job: a row, a card, a menu, a composer."],
+  organisms: ["Organisms", "Sections of a page: lists, panels, dialogs, sidebars, headers."],
   templates: ["Templates", "The pages' skeletons, with their proportions."],
-  pages: ["Pages", "The real pages, live."],
+  pages: ["Pages", "Every page, live."],
 } as const;
 
-function Level({ id, children }: { id: keyof typeof LEVELS; children: ReactNode }) {
+function Level({ id, children }: { id: keyof typeof LEVELS; children?: ReactNode }) {
   const [title, note] = LEVELS[id];
   return (
     <section className="d-level" id={id}>
@@ -144,12 +146,13 @@ function Level({ id, children }: { id: keyof typeof LEVELS; children: ReactNode 
   );
 }
 
-export function Item({ id, title, note, wide = false, children }: { id: string; title: string; note?: string; wide?: boolean; children: ReactNode }) {
+/** One piece of the app: the real thing with sample data, a note on what it is and why, and its review. */
+export function Item({ id, title, note, wide = false, children }: { id: string; title: string; note: string; wide?: boolean; children: ReactNode }) {
   return (
     <section className={`d-item ${wide ? "wide" : ""}`} id={id}>
       <header>
         <h3>{title}</h3>
-        {note && <p>{note}</p>}
+        <p>{note}</p>
       </header>
       <div className="d-specimen">{children}</div>
       <ReviewBox id={id} />
@@ -157,42 +160,120 @@ export function Item({ id, title, note, wide = false, children }: { id: string; 
   );
 }
 
-/** Every custom property the stylesheet sets on :root, read as it stands. */
+/** A specimen in one of its states (hover, disabled, empty, loading, error), with the state's name under it. */
+export const State = ({ name, children }: { name: string; children: ReactNode }) => <div className="d-state">{children}<small>{name}</small></div>;
+
+/** What a menu, popover or dialog sits on, with room to open into. `end` puts it at the right, as a top bar does. */
+export const Stage = ({ children, className = "", style }: { children: ReactNode; className?: string; style?: CSSProperties }) => <div className={`d-stage ${className}`} style={style}>{children}</div>;
+
+/**
+ * Something that opens on a click, shown open: clicks the control inside it once, after it mounts. Prefer a prop
+ * that renders it open (`open`, `inline`) when the component has one; this is for when it doesn't.
+ */
+export function Opened({ click, children }: { click: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const t = window.setTimeout(() => {
+      const y = window.scrollY; // a menu that takes the focus would scroll the sheet to it
+      ref.current?.querySelector<HTMLElement>(click)?.click();
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [click]);
+  return <div ref={ref} style={{ display: "contents" }}>{children}</div>;
+}
+
+/** Every icon by name: `<Icons set={{ Search, Plus, X }} />`, or a module's: `import * as Icons from "../icons"`. */
+export function Icons({ set, size = 18 }: { set: Record<string, unknown>; size?: number }) {
+  const all = Object.entries(set).filter(([, C]) => typeof C === "function" || (typeof C === "object" && C !== null && "$$typeof" in C)) as [string, (p: { size?: number }) => ReactNode][];
+  return <div className="d-icons">{all.map(([name, C]) => <figure key={name}><C size={size} /><figcaption>{name}</figcaption></figure>)}</div>;
+}
+
+/** A page's skeleton: its regions as boxes, sized as the page sizes them. `<Template columns="256px 1fr"><i>sidebar</i><i>chat</i></Template>` */
+export const Template = ({ columns, rows, children }: { columns?: string; rows?: string; children: ReactNode }) => <div className="d-template" style={{ gridTemplateColumns: columns, gridTemplateRows: rows }}>{children}</div>;
+
+/** A page, live, at half size; `phone` frames it at a phone's width instead. */
+export const Page = ({ src, title, phone = false }: { src: string; title: string; phone?: boolean }) => <div className={`d-page ${phone ? "phone" : ""}`}><iframe src={src} title={title} loading="lazy" /></div>;
+
+// An action on the sheet that would send something or leave the page shows this instead.
+let toastNow: (text: string) => void = () => {};
+export const example = (text = "This is an example, so nothing was sent") => toastNow(text);
+function Toast() {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let t = 0;
+    toastNow = (s) => (setText(s), window.clearTimeout(t), (t = window.setTimeout(() => setText(null), 2400)));
+  }, []);
+  return text ? <div className="d-toast" role="status">{text}</div> : null;
+}
+
+/** Every custom property the app's stylesheets set on :root (or a theme of it), read as it stands. */
 function rootVars(): string[] {
   const names = new Set<string>();
+  const visit = (rules: CSSRuleList) => {
+    for (const r of [...rules]) {
+      if (r instanceof CSSStyleRule && /(^|,)\s*(:root|html)\b/.test(r.selectorText)) for (const p of [...r.style]) if (p.startsWith("--") && !p.startsWith("--d-")) names.add(p);
+      if ("cssRules" in r && !(r instanceof CSSStyleRule)) visit((r as CSSGroupingRule).cssRules); // @media, @layer, @supports
+    }
+  };
   for (const sheet of [...document.styleSheets]) {
-    let rules: CSSRuleList;
-    try { rules = sheet.cssRules; } catch { continue; } // another origin's sheet
-    for (const r of [...rules]) if (r instanceof CSSStyleRule && /(^|,)\s*:root\b/.test(r.selectorText)) for (const p of [...r.style]) if (p.startsWith("--")) names.add(p);
+    try { visit(sheet.cssRules); } catch { /* another origin's sheet */ }
   }
   return [...names];
 }
 const value = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const isColor = (v: string) => /^(#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|oklab\(|lab\(|lch\(|color\()/i.test(v);
 
 function Token({ name, children }: { name: string; children?: ReactNode }) {
   return <div className="d-token">{children}<code>{name}</code><span className="d-value">{value(name)}</span></div>;
 }
 
-/** The token level, grouped by name, drawn from the stylesheet itself. */
-function Tokens() {
+// The app's themes, if it has them: a name and how the app switches to it. The tokens are read again after each.
+// e.g. { Light: () => (document.documentElement.dataset.theme = "light"), Dark: () => (document.documentElement.dataset.theme = "dark") }
+const THEMES: Record<string, () => void> = {};
+
+/** The token level, grouped by what each value is, drawn from the stylesheet itself. Write a note on each. */
+function Tokens({ theme }: { theme: string }) {
   const [vars, setVars] = useState<string[]>([]);
-  useEffect(() => setVars(rootVars()), []);
-  const group = (re: RegExp) => vars.filter((v) => re.test(v));
+  useEffect(() => setVars(rootVars()), [theme]);
+  const taken = new Set<string>();
+  const group = (test: (name: string, v: string) => boolean) => vars.filter((n) => !taken.has(n) && test(n, value(n))).map((n) => (taken.add(n), n));
+  const color = group((_, v) => isColor(v));
+  const type = group((n) => /font-?size|^--(fs|t|type|text)-/.test(n));
+  const space = group((n) => /space|gap|inset|pad|^--s-\d/.test(n));
+  const shape = group((n) => /radius|corner|^--r-/.test(n));
+  const motion = group((n, v) => /duration|ease|easing|motion|transition|delay/.test(n) || /^\d+m?s$/.test(v));
+  const rest = group(() => true);
   return (
     <Level id="tokens">
-      <Item id="tokens-color" title="Color" wide>{group(/color|^--(bg|ink|tone|surface|muted|accent)/).map((t) => <Token key={t} name={t}><i className="d-swatch" style={{ background: `var(${t})` }} /></Token>)}</Item>
-      <Item id="tokens-space" title="Space">{group(/space|^--s-/).map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}</Item>
-      <Item id="tokens-type" title="Type" wide>{group(/type|^--t-/).map((t) => <Token key={t} name={t}><span className="d-type" style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
-      <Item id="tokens-shape" title="Shape">{group(/radius|^--r-/).map((t) => <Token key={t} name={t}><i className="d-shape" style={{ borderRadius: `var(${t})` }} /></Token>)}</Item>
-      <Item id="tokens-motion" title="Motion and the rest">{group(/duration|easing|leading|target|font/).map((t) => <Token key={t} name={t} />)}</Item>
+      <Item id="tokens-color" title="Color" wide note="What each color is for: the ground, the surfaces on it, the text and its quieter tones, the accent and what it marks.">{color.map((t) => <Token key={t} name={t}><i className="d-swatch" style={{ background: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-type" title="Type" wide note="Each size and where it is used: body, labels, headings.">{type.map((t) => <Token key={t} name={t}><span className="d-type" style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
+      <Item id="tokens-space" title="Space" note="The rhythm: what goes within a thing, between related things, inside a panel, between regions.">{space.map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-shape" title="Shape" note="Which corner goes on what: controls, fields, cards, popovers.">{shape.map((t) => <Token key={t} name={t}><i className="d-shape" style={{ borderRadius: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-motion" title="Motion" note="How things move: what fades, how long, which easing.">{motion.map((t) => <Token key={t} name={t} />)}</Item>
+      {rest.length > 0 && <Item id="tokens-other" title="Faces, sizes and the rest" wide note="Font families, control heights, shadows, layers.">{rest.map((t) => <Token key={t} name={t} />)}</Item>}
     </Level>
   );
 }
 
+// ── sample data ──────────────────────────────────────────────────────────────
+// Realistic, from the app's own types: real-looking names, numbers, dates and text, long and short. Keep it in a
+// file of its own beside this one (design/sample.ts) when it grows. Nothing here may reach a server.
+
 // ── the sheet ────────────────────────────────────────────────────────────────
 
+// The sheet draws in the browser only: it reads the page's stylesheets and this browser's drafts. (A server
+// render, as Next does, gets nothing and the browser fills it in.)
 export function Design() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? <Sheet /> : null;
+}
+
+function Sheet() {
   const [, setN] = useState(0);
+  const names = Object.keys(THEMES);
+  const [theme, setTheme] = useState(() => localStorage.getItem("design.theme") ?? names[0] ?? "");
   useEffect(() => {
     void load();
     const t = setInterval(() => document.visibilityState === "visible" && load(), 5_000);
@@ -200,24 +281,40 @@ export function Design() {
     listeners.add(l);
     return () => (clearInterval(t), void listeners.delete(l));
   }, []);
+  useEffect(() => {
+    if (!THEMES[theme]) return;
+    THEMES[theme]!();
+    localStorage.setItem("design.theme", theme);
+  }, [theme]);
   return (
     <div className="design">
       <header className="d-head">
         <h1>__NAME__ design sheet</h1>
-        <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet. Give each a verdict or a note; Claude answers in the same thread.</p>
-        <nav>{Object.entries(LEVELS).map(([id, [title]]) => <a key={id} href={`#${id}`}>{title}</a>)}</nav>
+        <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet with sample data. Give each a verdict or a note; Claude answers in the same thread.</p>
+        <nav>
+          {Object.entries(LEVELS).map(([id, [title]]) => <a key={id} href={`#${id}`}>{title}</a>)}
+          {names.length > 1 && <span className="d-themes">{names.map((t) => <button key={t} className={t === theme ? "on" : ""} onClick={() => setTheme(t)}>{t}</button>)}</span>}
+        </nav>
         {!online && <p className="d-offline">No review endpoint: notes are kept in this browser. <button className="d-copy" onClick={() => navigator.clipboard.writeText(asMarkdown())}>Copy review</button></p>}
       </header>
 
-      <Tokens />
-      <Level id="atoms">{/* <Item id="<slug>" title="…" note="what it is and why it looks so"><Button>Save</Button></Item> */}</Level>
-      <Level id="molecules">{null}</Level>
-      <Level id="organisms">{null}</Level>
-      <Level id="templates">{null}</Level>
-      <Level id="pages">
-        {/* each page live, at half size */}
-        <Item id="pages-home" title="Home" wide><div className="d-page"><iframe src="/" title="Home" /></div></Item>
+      <Tokens theme={theme} />
+
+      <Level id="atoms">
+        {/* <Item id="icons" title="Icons" wide note="Which set, which stroke, which sizes go where."><Icons set={{ Search, Plus, X }} /></Item> */}
+        {/* <Item id="button" title="Button" note="…"><State name="primary"><Button primary>Save</Button></State><State name="disabled"><Button disabled>Save</Button></State></Item> */}
       </Level>
+      <Level id="molecules">
+        {/* <Item id="share-menu" title="Share menu" note="…"><Stage className="end"><Opened click="button"><ShareMenu chat={sample.chat} onSend={() => example()} /></Opened></Stage></Item> */}
+      </Level>
+      <Level id="organisms" />
+      <Level id="templates">
+        {/* <Item id="template-chat" title="Chat" wide note="…"><Template columns="256px 1fr 320px"><i>sidebar</i><i>chat · composer</i><i>inspector</i></Template></Item> */}
+      </Level>
+      <Level id="pages">
+        <Item id="page-home" title="Home" wide note="The first page: what it leads with and why."><Page src="/" title="Home" /></Item>
+      </Level>
+      <Toast />
     </div>
   );
 }

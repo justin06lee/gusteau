@@ -1,0 +1,14 @@
+// The design sheet's review endpoint (/api/design/review and /api/design/shot), written by
+// `gusteau sheet init --stack next`. For development only, like the sheet.
+import { join } from "node:path";
+import { handleReview } from "__HANDLER_IMPORT__";
+
+const REVIEW = join(process.cwd(), "__REVIEW__");
+export const dynamic = "force-dynamic";
+
+async function handle(req: Request) {
+  if (process.env.NODE_ENV === "production") return new Response("not found", { status: 404 });
+  return (await handleReview(req, REVIEW)) ?? new Response("not found", { status: 404 });
+}
+
+export { handle as GET, handle as POST };

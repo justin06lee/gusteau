@@ -38,7 +38,7 @@ export function walk(dir: string, skip = SKIP): string[] {
   }
   return out;
 }
-const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".gusteau", "vendor", ".ruri"]);
+const SKIP = new Set(["node_modules", ".git", "dist", "build", "out", ".next", ".gusteau", "vendor", ".ruri", ".worktrees", ".claude", ".mycelium", "coverage", ".svelte-kit", ".astro", ".turbo", ".vercel", ".output", "Pods", "DerivedData", ".build"]);
 
 export const slugify = (s: string) => s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export const shortId = (prefix: string, s: string) => prefix + "-" + Bun.hash(s).toString(36).slice(0, 6);

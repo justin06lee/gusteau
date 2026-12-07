@@ -1,6 +1,6 @@
 ---
 name: gusteau
-description: "Use whenever building or changing any front end (a page, a screen, a component, styles, a UI of any stack), and whenever the user asks for a design system, tokens, a style guide, a consistency audit, \"the design sheet\", or gives feedback on how something looks. Read it BEFORE writing UI code. Drives the gusteau loop: the user's taste brief first, build to the project's tokens, keep a design sheet of every piece (real components, atomic levels, a verdict and thread per item), answer the user's notes on it, and turn what they say into their taste, per project and across projects."
+description: "Use whenever building or changing any front end (a page, a screen, a component, styles, a UI of any stack), whenever the user asks for a design system, tokens, a style guide, a consistency audit, \"the design sheet\" or \"/gusteau\" on an app (including one already built without a sheet), and whenever they give feedback on how something looks. Read it BEFORE writing UI code. Drives the gusteau loop: the user's taste brief first, build to the project's tokens, keep a design sheet of every piece the app has (real components, atomic levels, a note, a verdict and a thread per item; an existing app gets a full inventory first), answer the user's notes on it, and turn what they say into their taste, per project and across projects."
 ---
 
 # gusteau
@@ -58,7 +58,8 @@ If the project has no `.gusteau/`:
   source. Then run `gusteau check`. Report how many values are off the scale and
   the worst offenders. **Sweep them onto the scale only when the user asks.**
   Cutting eleven steps to five is a design decision made with the user, not a
-  mechanical fix.
+  mechanical fix. Then give it its sheet: **the adoption pass** in step 3. It
+  is not optional, and it is the bulk of the job.
 
 ### More than one platform
 
@@ -85,55 +86,108 @@ gusteau makes it the product's taste, and `learn` says so; tell the user.
   Tailwind theme) in step with `.gusteau/tokens.json`. Every size, color and
   duration in a rule is a token. Tailwind arbitrary values (`p-[13px]`) are
   values, not tokens.
-- Components are mycelium's (`myc`), when the project has a `.mycelium/`.
-  Before building a piece, check whether it already exists with
-  `myc search <words>`. Collapse look-alikes into one shared atom.
-- Put each reusable piece on the sheet with
-  `myc add <slug> <file#Symbol> --level atom|molecule|organism|template|page`.
-  Without mycelium, add an item for it to the sheet yourself.
+- Before building a piece, check whether it already exists: the sheet shows
+  everything the app has, and with mycelium (`myc` and a `.mycelium/`)
+  `myc search <words>` finds it. Collapse look-alikes into one shared atom.
+- Every new piece goes on the sheet in the same change: an `<Item>` with the
+  real component. With mycelium, register it too
+  (`myc add <slug> <file#Symbol> --level <level>`) and use its slug as the
+  item's id.
 - When the user has drawn or described something, build that. Invent only where
   the drawing is silent, keep inventions small, and list each one in your reply.
 - Never add features, badges, helper text or navigation the user didn't ask for.
 
 ## 3. The design sheet
 
-With platforms, pass `--platform <name>`: each platform's sheet lives in its
-own folder and shows its own components at its own scale.
-
-**With mycelium** (`myc` on the PATH and a `.mycelium/`), the sheet is
-`myc play`. `gusteau sheet init` only notes that in project.yaml. Every
-registered component shows live there, each with its verdict and thread. One
-that changed since the user approved it shows beside the approved version, for
-them to Keep new or Keep old. If they keep the old one, run `myc restore <slug>`.
-Without mycelium, gusteau writes the sheet:
+The sheet is **the app's own page**, one per platform: a route in the app
+(`/design`) that draws every real component with the app's real stylesheet and
+sample data, smallest first, each with a note, a verdict and a thread. Everything
+the app has is on it, so the user can review the whole app from one page.
+mycelium's `myc play` is a component browser, not the sheet. With mycelium, the
+sheet's item ids are its slugs, and `gusteau review` still reports what changed
+since the user approved it.
 
 ```sh
-gusteau sheet init --stack react-bun --dir web/design   # a React page to route at /design, and the review handler to mount
-gusteau sheet init --stack html                         # one HTML file; `gusteau sheet serve` serves it with the review endpoint
+gusteau sheet init            # reads the stack from package.json: next, vite, react-bun or html (--stack to choose)
+gusteau sheet audit           # every component, page and icon in the code, and which the sheet doesn't show yet
 ```
 
-`sheet init` notes the sheet's path and its review file in
-`.gusteau/project.yaml`. Then make the sheet true to the app:
+`sheet init` writes the page, its frame, the review endpoint and the review
+file, notes them in `.gusteau/project.yaml`, and prints what's left to wire
+(the Vite plugin line, the Bun handler, the providers). A native app gets a
+debug-only screen in the app instead (`references/sheet.md`).
 
-- **Levels, smallest first.** Tokens (read live from the stylesheet, already
-  wired), then atoms, molecules, organisms, templates, and pages as live iframes.
-- **Real specimens.** Each item is the project's real component with sample
-  data, never a hand-drawn copy. A component that can't be mounted gets its
-  real markup and class names. A sample that would call a server or leave the
-  page shows a toast ("This is an example, so nothing was sent") instead.
-- **Item ids.** Each item's id is the component's slug, as mycelium knows it
-  when it is there. With mycelium, `gusteau check` reports components in the
-  code that aren't on the sheet, and ones with no level.
-- **A note on every item.** One or two lines on what the item is and why it
-  looks the way it does.
-- **Keep it true.** When the UI changes, the sheet changes in the same commit.
+### The adoption pass: an app that already exists
 
-Details and the worked React + Bun example are in `references/sheet.md`.
+When `/gusteau` runs on an app built without a sheet, or with a thin one, this
+is the job. **A sheet that shows a sample of the app is not done.** It is done
+when the audit lists nothing, every item draws the way the app does, and every
+item has a note of its own. On a big app that is hours of work. Go level by
+level and keep going: don't stop at a representative few, and don't stop to ask
+whether to continue.
+
+1. **Inventory.** `gusteau sheet audit` (per platform). It lists every
+   exported component, every routed page and every icon, by the level each
+   likely sits at. Then add what it can't see. Open the app and walk every
+   screen. For each piece, list its states: hover, focus, disabled, selected;
+   empty, loading, error; signed in and out; every menu, popover and dialog
+   open; every theme; narrow widths. List the CSS-only atoms too: class
+   variants such as `.btn.primary` or `.chip.static` in the stylesheet.
+2. **Wire it.** `gusteau sheet init`, then do what it prints. Wrap `<Design />`
+   in the providers the app's entry uses (store, router, theme, i18n), so
+   components draw as they do in the app. Put the app's themes in `THEMES`.
+3. **Sample data.** Make a `sample.ts` beside the sheet from the app's own
+   types: realistic names, numbers, dates and text, long ones and short ones.
+   Stand in for the server (a fake store, stubbed fetches, a fake of the
+   backend the app talks to). Nothing on the sheet may reach a server. An action that would send or leave calls `example()` and shows a
+   toast.
+4. **Fill it, smallest first, every piece.**
+   - **Tokens:** rewrite each group's note for this app: what each step is
+     for.
+   - **Atoms:** every icon by name (`<Icons set={{ … }} />` with the audit's
+     list). Every button, chip, field and switch in every variant and state
+     (`<State name="disabled">`). CSS-only atoms with their real class names.
+   - **Molecules and organisms:** the real components with sample data. What
+     opens on a click is shown open on a `<Stage>`: use the component's
+     `open`/`inline` prop, else `<Opened click="…">`. Interactive pieces stay
+     interactive.
+   - **Templates:** each distinct layout as a proportion diagram
+     (`<Template columns="256px 1fr">`).
+   - **Pages:** every route live (`<Page src="/pricing">`). Frame dynamic
+     routes with a real sample (`/articles/<a real slug>`). For a page behind
+     sign-in, use a sample session or the dev sign-in. If there's neither,
+     frame what a visitor sees and say so in its note.
+5. **A note on every item.** One or two lines on what it is and why it looks
+   the way it does, specific to this app. Take the why from the code, its
+   comments, the design docs and DECISIONS, and the git log. "A button"
+   isn't a note.
+6. **Close the gaps.** Run `gusteau sheet audit` until it lists nothing. A piece
+   that draws nothing of its own (a provider, analytics, JSON-LD) goes on a
+   skip line with why: `// gusteau-sheet-skip: Telemetry, JsonLd — they draw nothing`.
+7. **Look at all of it.** Open the sheet and go level by level with small
+   screenshots, and read the console (`web_logs`). An item that is empty,
+   throws, or draws differently from the app isn't done.
+8. **Report** the counts ("53 components, 2 pages, 101 icons, all on the
+   sheet"), what you skipped and why, and what sample data you invented. On a
+   big app, commit level by level.
+
+With platforms, run the pass on each platform's own sheet
+(`--platform <name>`), never one merged sheet.
+
+### Keeping it true
+
+- **Item ids** are the piece's slug (mycelium's, when it is there), stable
+  across renames, so the threads stay attached.
+- A UI change and its sheet change go in the same commit. `gusteau check`
+  fails while the sheet misses a piece, an item has no note, or a front end
+  has no sheet.
+
+Details, the helpers and each stack's wiring are in `references/sheet.md`.
 
 ## 4. Check and taste
 
 ```sh
-gusteau check                 # values that aren't tokens; with mycelium, pieces missing from the sheet
+gusteau check                 # values that aren't tokens, and pieces the sheet doesn't show
 gusteau taste <page or url>   # the rendered page measured against the user's prefs
 ```
 
@@ -145,7 +199,8 @@ sheet and the changed pages yourself, using small screenshots.
 
 `gusteau review` lists each item with notes after your last reply, and each
 new verdict. With mycelium, it also lists what changed since the user approved
-it, with the files that changed: show them both versions on the sheet. Notes are marked `[praise]` (thanks, nothing to do) or
+it, with the files that changed: tell the user, and if they want the old one
+back, `myc restore <slug>`. Notes are marked `[praise]` (thanks, nothing to do) or
 `[fragment]` (a stray keystroke) when that's all they are. For each item:
 
 1. **Act** on what it asks. "Change it" means change it.

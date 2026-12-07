@@ -51,7 +51,7 @@ describe("with mycelium", () => {
     expect(hasMyc(root)).toBe(false);
     expect(inbox(root).changed).toEqual([]);
     expect((await check({ root })).passed).toBe(true);
-    expect(initSheet(root, { stack: "html" }).by).toBeUndefined();
+    expect(existsSync(initSheet(root, { stack: "html" }).sheet)).toBe(true);
   });
 
   test("a myc that fails is no sheet, not an error", () => {
@@ -61,12 +61,14 @@ describe("with mycelium", () => {
     expect(inbox(root).changed).toEqual([]);
   });
 
-  test("check reports what isn't on the sheet, and what has no level", async () => {
+  test("check reads what's missing from the code, not from mycelium's registry", async () => {
     const root = project();
     fakeMyc(SHEET);
-    const r = await check({ root });
-    expect(r.failures.map((f) => [f.rule, f.where])).toEqual([["sheet.inbox", "src/Sidebar.tsx#Sidebar"], ["sheet.level", "toast"]]);
-    expect(r.failures[0]!.fix).toBe("myc add sidebar src/Sidebar.tsx#Sidebar --level <level>");
+    // mycelium's inbox names a Sidebar the code doesn't have: check goes by the code
+    expect((await check({ root })).failures).toEqual([]);
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "Sidebar.tsx"), "export function Sidebar() { return <nav />; }\n");
+    expect((await check({ root })).failures.map((f) => f.rule)).toEqual(["sheet.none"]);
   });
 
   test("review lists what changed since the user approved it, with its files", () => {
@@ -77,25 +79,26 @@ describe("with mycelium", () => {
     expect(formatInbox(b)).toContain('## changed since you approved\n- note-row "Note row": src/NoteRow.tsx, src/style.css (shared)');
   });
 
-  test("the brief has the sheet's components by level, and what changed", () => {
+  test("the brief has what changed since the user approved it, and mycelium's search", () => {
     const root = project();
     fakeMyc(SHEET);
     const brief = compileBrief(root);
-    expect(brief).toContain("- atoms: Ghost button\n- molecules: Note row");
     expect(brief).toContain("- Changed since the user approved them: Note row.");
-    expect(brief).toContain("The design sheet is mycelium's: `myc play`");
     expect(brief).toContain("`myc search <words>`");
+    expect(brief).not.toContain("myc play");
   });
 
-  test("sheet init points at myc play instead of writing a sheet", () => {
+  test("with mycelium, sheet init still writes the app's own sheet, and takes out 0.4's myc play note", () => {
     const root = project();
     fakeMyc(SHEET);
-    const s = initSheet(root);
-    expect(s).toMatchObject({ sheet: "myc play", by: "mycelium", review: join(root, "design", "review.json") });
-    expect(existsSync(join(root, "design", "Design.tsx"))).toBe(false);
+    const { saveProject } = require("../src/core/project");
+    saveProject({ sheetBy: "mycelium" }, root);
+    const s = initSheet(root, { stack: "react-bun" });
+    expect(s.sheet).toBe(join(root, "design", "Design.tsx"));
+    expect(existsSync(s.sheet)).toBe(true);
     expect(existsSync(join(root, "design", "review.json"))).toBe(true);
-    expect(loadProject(root)).toMatchObject({ sheetBy: "mycelium", review: "design/review.json" });
-    expect(loadProject(root).sheet).toBeUndefined();
+    expect(loadProject(root)).toMatchObject({ sheet: "design/Design.tsx", review: "design/review.json" });
+    expect(loadProject(root).sheetBy).toBeUndefined();
   });
 
   test("Keep new is an approval: it confirms the prefs the change was made for", () => {
