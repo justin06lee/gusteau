@@ -13,17 +13,19 @@ import nextRoute from "../../templates/sheet/next-route.ts.tmpl" with { type: "t
 import vitePlugin from "../../templates/sheet/vite-plugin.ts.tmpl" with { type: "text" };
 import viteMain from "../../templates/sheet/vite-main.tsx.tmpl" with { type: "text" };
 import designHtml from "../../templates/sheet/design.html.tmpl" with { type: "text" };
+import designSwift from "../../templates/sheet/DesignSheet.swift.tmpl" with { type: "text" };
 // a copy of ./review-handler.ts, which the bundler can't also take as text; a test keeps the two the same
 import handlerSource from "../../templates/sheet/review-handler.ts.tmpl" with { type: "text" };
 
-/** How the sheet is built: a route in a Next app, a page in a Vite app's dev server, a React page for a Bun server, or one HTML file. */
-export const STACKS = ["next", "vite", "react-bun", "html"] as const;
+/** How the sheet is built: a route in a Next app, a page in a Vite app's dev server, a React page for a Bun server, one HTML file, or a debug-only SwiftUI screen. */
+export const STACKS = ["next", "vite", "react-bun", "html", "swiftui"] as const;
 export type Stack = (typeof STACKS)[number];
 
 export type SheetInit = { sheet: string; review: string; stack: Stack; wrote: string[]; kept: string[]; next: string[] };
 
 /** The stack a front end is built on, from its package.json: Next, Vite, React (served by Bun), else plain HTML. */
 export function detectStack(root: string): Stack {
+  if (existsSync(join(root, "Package.swift")) || readdirSync(root).some((f) => f.endsWith(".xcodeproj"))) return "swiftui";
   const pkg = readJson<{ dependencies?: Record<string, string>; devDependencies?: Record<string, string> } | null>(join(root, "package.json"), null);
   const deps = { ...pkg?.dependencies, ...pkg?.devDependencies };
   if (deps.next) return "next";
@@ -52,6 +54,8 @@ export function frameCss(t: Tokens | null): string {
     ...[0, 1, 2, 3, 4].map((i) => [`s-${i + 1}`, `${step(i)}px`] as [string, string]),
     ["r-sm", `${r.sm}px`], ["r-md", `${r.md}px`], ["r-lg", `${r.lg}px`],
     ["fast", `${t?.motion.fast ?? 120}ms`], ["ease", t?.motion.easing ?? "ease-out"],
+    // the frame's own sizes, fixed: a sheet is read on a desktop screen whatever the app's scale
+    ["width", "1240px"], ["column", "360px"], ["token", "200px"], ["icon", "96px"], ["stage", "320px"], ["template", "160px"], ["page", "400px"], ["pic", "64px"],
   ];
   return `.design {\n${vars.map(([k, v]) => `  --d-${k}: ${v};`).join("\n")}\n}`;
 }
@@ -73,6 +77,15 @@ function appCss(root: string, dir: string): string {
   return `// import "../styles.css"; // the app's own stylesheet: specimens need it to draw as they do in the app\n`;
 }
 
+/** Where a SwiftUI app's own code is: the folder named for its Xcode project, else Sources/<first>, else the folder itself. */
+function swiftSources(root: string): string {
+  const proj = readdirSync(root).find((f) => f.endsWith(".xcodeproj"));
+  if (proj && existsSync(join(root, proj.replace(/\.xcodeproj$/, "")))) return proj.replace(/\.xcodeproj$/, "");
+  const sources = join(root, "Sources");
+  if (existsSync(sources)) { const first = readdirSync(sources, { withFileTypes: true }).find((d) => d.isDirectory()); if (first) return join("Sources", first.name); }
+  return ".";
+}
+
 /** Where a Next app keeps its routes: src/app or app. */
 const nextAppDir = (root: string) => (existsSync(join(root, "src", "app")) ? join(root, "src", "app") : join(root, "app"));
 
@@ -87,22 +100,22 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
   // a platform's sheet is named for it: "Quill mobile"
   const name = [projectName(root), platformOf(root)].filter(Boolean).join(" ");
   if (!platformOf(root) && platformRoots(root).length) throw new Error(`this product has platforms (${platformRoots(root).map((p) => p.name).join(", ")}); each gets its own sheet: pass --platform <name>`);
-  if (existsSync(join(root, "Package.swift")) || readdirSync(root).some((f) => f.endsWith(".xcodeproj")))
-    throw new Error("a native app's sheet is a screen in the app itself (a debug-only view of every real component), posting notes to `gusteau sheet serve`; the skill's references/sheet.md says how. There is no template to write.");
   const set = loadProject(root);
   const stack = opts.stack ?? detectStack(root);
   const src = existsSync(join(root, "src"));
-  const dir = resolve(root, opts.dir ?? ((stack === "next" || stack === "vite") && src ? "src/design" : "design"));
+  const dir = resolve(root, opts.dir ?? (stack === "swiftui" ? join(swiftSources(root), "Design") : (stack === "next" || stack === "vite") && src ? "src/design" : "design"));
   const tokens = loadTokens(root);
   const review = set.review ? resolve(root, set.review) : join(stack === "html" || stack === "react-bun" ? dir : join(root, "design"), "review.json");
   const reviewRel = relative(root, review).split(sep).join("/");
-  const sheet = join(dir, stack === "html" ? "sheet.html" : "Design.tsx");
+  const sheet = join(dir, stack === "html" ? "sheet.html" : stack === "swiftui" ? "DesignSheet.swift" : "Design.tsx");
+  // the route that draws the sheet is part of it too: it may hand server-drawn pieces in
+  const also: string[] = [];
   const fill = (text: string) => text
-    .replaceAll("__USE_CLIENT__", stack === "next" ? `"use client";\n\n` : "")
+    .replaceAll("__USE_CLIENT__", stack === "next" ? `"use client";\n/* eslint-disable @next/next/no-img-element -- pictures pasted into review notes, served by the review endpoint */\n\n` : "")
     .replaceAll("__APP_CSS__", stack === "next" ? "" : appCss(root, dir))
     .replaceAll("__REVIEW__", reviewRel)
     .replaceAll("__NAME__", name);
-  const files: [string, string][] = [
+  const files: [string, string][] = stack === "swiftui" ? [[sheet, designSwift]] : [
     ...(stack === "html"
       ? [[sheet, sheetHtml as unknown as string]] as [string, string][]
       : [[sheet, designTsx], [join(dir, "review-handler.ts"), handlerSource]] as [string, string][]),
@@ -115,7 +128,10 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
     const app = nextAppDir(root);
     const page = join(app, "design", "page.tsx"), route = join(app, "api", "design", "[...path]", "route.ts");
     files.push([page, nextPage.replace("__DESIGN_IMPORT__", importPath(page, sheet))], [route, nextRoute.replace("__HANDLER_IMPORT__", importPath(route, join(dir, "review-handler.ts")))]);
-    next.push("run the dev server and open /design (a production build answers not found there)");
+    also.push(page);
+    next.push("run the dev server and open /design (a production build answers not found there)", "a server component can't be imported by the client sheet: draw it in app/design/page.tsx and hand it in, <Design server={{ planGrid: <PlanGrid /> }} />");
+  } else if (stack === "swiftui") {
+    next.push("open the sheet from the app's entry in debug builds: if ProcessInfo.processInfo.arguments.contains(\"-design\") { DesignSheet() }, then launch with -design", "add the Design folder to the app's target, if the project doesn't take new files in by itself", "run `gusteau sheet serve` on the Mac while reviewing; a real device needs `--host 0.0.0.0` and the launch argument -review http://<mac>.local:4747");
   } else if (stack === "vite") {
     files.push([join(dir, "vite-plugin.ts"), vitePlugin], [join(dir, "main.tsx"), viteMain], [join(root, "design.html"), designHtml.replace("__MAIN__", relative(root, join(dir, "main.tsx")).split(sep).join("/"))]);
     next.push(`add the review endpoint to vite.config: import { designSheet } from "${importPath(join(root, "vite.config.ts"), join(dir, "vite-plugin.ts"))}"; plugins: [..., designSheet()]`, "wrap <Design /> in main.tsx in the providers the app's entry uses, then open /design.html on the dev server");
@@ -130,7 +146,11 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
     wrote.push(path);
   }
   if (!existsSync(review)) { writeJson(review, { items: {} }); wrote.push(review); }
-  saveProject({ review: reviewRel, sheet: relative(root, sheet).split(sep).join("/"), sheetBy: undefined }, root);
+  // the sheet's files, kept with any the project already lists (a sheet split over several files)
+  const posix = (f: string) => relative(root, f).split(sep).join("/");
+  const before = Array.isArray(set.sheet) ? set.sheet : set.sheet ? [set.sheet] : [];
+  const listed = [...new Set([posix(sheet), ...also.map(posix), ...before])];
+  saveProject({ review: reviewRel, sheet: listed.length === 1 ? listed[0] : listed, sheetBy: undefined }, root);
   return { sheet, review, stack, wrote, kept, next };
 }
 
@@ -139,12 +159,15 @@ export function sheetFiles(root = process.cwd()): string[] {
   return (Array.isArray(s) ? s : s ? [s] : []).map((p) => resolve(root, p));
 }
 
-/** Serve the project's folder and the review endpoint on this machine, for a sheet with no server of its own. */
-export function serveSheet(root = process.cwd(), port = 4747) {
+/**
+ * Serve the project's folder and the review endpoint, for a sheet with no server of its own (an HTML sheet, a
+ * native app's). On this machine only, unless `host` opens it to the network (a sheet on a real phone).
+ */
+export function serveSheet(root = process.cwd(), port = 4747, host = "127.0.0.1") {
   root = resolve(root);
   const sheet = sheetFiles(root)[0];
   return Bun.serve({
-    port, hostname: "127.0.0.1",
+    port, hostname: host,
     async fetch(req) {
       const answered = await handleReview(req, reviewPath(root));
       if (answered) return answered;

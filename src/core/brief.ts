@@ -77,7 +77,7 @@ export function compileBrief(root = process.cwd()): string {
     const t = i.thread ?? [];
     return t.length && t[t.length - 1]!.author === "you";
   }).length;
-  const sheet = sheetAudit.sheet.map((f) => relative(root, f)).join(", ");
+  const sheet = sheetAudit.listed.map((f) => relative(root, f)).join(", ");
   const out: string[] = ["# Design brief"];
   const add = (title: string, lines: string[]) => lines.length && out.push("", `## ${title}`, ...lines);
 

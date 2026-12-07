@@ -30,7 +30,8 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau export [--format css|ts] [--out <file>]
   gusteau check [--root <dir>] [--tokens <file>] [--json] [--limit <n>]
   gusteau taste <file or url> [--width <px>] [--json]
-  gusteau sheet init [--stack next|vite|react-bun|html] [--dir <folder>] [--force] | sheet serve [--port 4747]
+  gusteau sheet init [--stack next|vite|react-bun|html|swiftui] [--dir <folder>] [--force]
+  gusteau sheet serve [--port 4747] [--host 127.0.0.1]   the review endpoint (and an HTML sheet) for a sheet with no server
   gusteau sheet audit [--json]       every component, page and icon in the code, and which the sheet doesn't show
   gusteau review [--json] | review show <item> | review reply <item> "<text>" [--applied <pref ids>]
   gusteau learn --says "<taste, in their words>" [--item <sheet item> --quote "<what they said>"] [--topic <topic>]
@@ -60,7 +61,7 @@ const { values: o, positionals } = parseArgs({
     level: { type: "string" },
     format: { type: "string" }, out: { type: "string" }, width: { type: "string" },
     topic: { type: "string" }, item: { type: "string" }, quote: { type: "string" }, supports: { type: "string" }, against: { type: "string" },
-    replaces: { type: "string" }, verdict: { type: "string" }, applied: { type: "string" }, stack: { type: "string" }, dir: { type: "string" }, port: { type: "string" }, all: { type: "boolean" },
+    replaces: { type: "string" }, verdict: { type: "string" }, applied: { type: "string" }, stack: { type: "string" }, dir: { type: "string" }, port: { type: "string" }, host: { type: "string" }, all: { type: "boolean" },
     platform: { type: "string" }, platforms: { type: "string" }, form: { type: "string" }, code: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
@@ -219,6 +220,21 @@ switch (cmd) {
   }
   case "sheet": {
     const [sub] = args;
+    if (o.help || !sub) {
+      process.stdout.write(`gusteau sheet: the design sheet, the app's own page with every piece of it
+
+  gusteau sheet init [--stack next|vite|react-bun|html|swiftui] [--dir <folder>] [--force]
+      write the sheet for the app's stack (read from package.json, or an Xcode project), its review endpoint
+      and review file, and say what is left to wire
+  gusteau sheet audit [--json]
+      every component, page and icon in the code, and which the sheet doesn't show yet; exit 1 until it shows all
+  gusteau sheet serve [--port 4747] [--host 127.0.0.1]
+      serve the review endpoint (and an HTML sheet); --host 0.0.0.0 lets a sheet on a real phone reach it
+
+  --platform <name> works on one of a product's platforms.
+`);
+      break;
+    }
     if (sub === "init") {
       if (o.stack && !STACKS.includes(o.stack as Stack)) fail(`--stack is one of ${STACKS.join(", ")}`);
       const r = (() => {
@@ -235,8 +251,8 @@ switch (cmd) {
       else console.log(audits.map((a) => formatAudit(a.audit, a.name)).join("\n\n"));
       if (audits.some((a) => a.audit.pieces.length && (!a.audit.sheet.length || a.audit.missing.length || a.audit.noNote.length || a.audit.duplicate.length))) process.exit(1);
     } else if (sub === "serve") {
-      const s = serveSheet(root, o.port ? Number(o.port) : undefined);
-      console.log(`serving the design sheet and its review at ${s.url}`);
+      const s = serveSheet(root, o.port ? Number(o.port) : undefined, o.host);
+      console.log(`serving the design sheet and its review at ${s.url}${o.host && !/^(127\.|localhost|::1)/.test(o.host) ? " (open to the network: anyone on it can read and add notes)" : ""}`);
       await new Promise(() => {});
     } else fail("sheet init | sheet audit | sheet serve");
     break;

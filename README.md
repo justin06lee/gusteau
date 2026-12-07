@@ -54,7 +54,7 @@ Each project has a kind: `product` (the default, and what any project that never
 
 `brief` prints what an agent should read before UI work. Your taste comes first, then this project's preferences, decisions, tokens and components, then what was tried and turned down, then the rules' limits in one line. Design basics an agent already knows stay in the primers.
 
-`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue and Svelte. It also reports what the design sheet leaves out: a front end with no sheet, each component, page and icon the sheet doesn't show, and items with no note. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
+`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue, Svelte and Swift (paddings, spacings, corners and font sizes). It also reports what the design sheet leaves out: a front end with no sheet, each component, page and icon the sheet doesn't show, and items with no note. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
 
 ```sh
 gusteau check --root ../app --tokens ../app/design/tokens.ts --limit 50
@@ -105,9 +105,9 @@ Taste follows the same split. What the user says on the mobile sheet is mobile's
 ## The design sheet
 
 ```sh
-gusteau sheet init        # the stack from package.json: next, vite, react-bun or html
+gusteau sheet init        # the stack: next, vite, react-bun, html, or swiftui for an Xcode project
 gusteau sheet audit       # every component, page and icon in the code, and which the sheet doesn't show
-gusteau sheet serve       # for an HTML sheet with no server of its own
+gusteau sheet serve       # the review endpoint for a sheet with no server (HTML, an iPhone app); --host 0.0.0.0 for a real device
 ```
 
 Every front end gets a design sheet: one page with everything it is made of, smallest first. It starts with the tokens, read live from the app's stylesheet, then atoms (every icon by name, every button in every state), molecules, organisms (menus and dialogs shown open), templates as proportion diagrams, and every page as a live frame. Each item is the real component with sample data, drawn by the app's real stylesheet, so the sheet can't drift from the app. Each has a note on what it is and why. Under each one, the user picks a verdict ("Looks right", "Change it", "Discuss") and writes notes. They can paste or drop pictures into a note. The notes are kept in `design/review.json`, and the page polls it, so the agent's replies show up.
@@ -118,16 +118,17 @@ The sheet is the app's own page. `sheet init` reads the stack and wires it in:
 - **Vite:** a `design.html` page and a dev-server plugin.
 - **React on Bun:** a `Design.tsx` and a handler to mount.
 - **Static site:** one HTML file, which `sheet serve` serves with the endpoint on 127.0.0.1:4747.
+- **SwiftUI:** a debug-only `DesignSheet.swift` screen in the app, sending notes to `sheet serve`.
 
 The review handler is web-standard and uses `node:fs` only, so it runs under Bun, Node, Next and Vite. With no endpoint at all, notes stay in the browser and a **Copy review** button hands them over. The sheet's own frame takes the platform's tokens under names of its own (`--d-*`), so it never collides with the app's. `init` notes where the sheet and its review file are in `.gusteau/project.yaml`.
 
 `sheet audit` is how an app that already exists gets a whole sheet, not a sample. It reads the code and lists everything a sheet must show:
 
-- **Components:** exported React components, Vue and Svelte files, SwiftUI views.
+- **Components:** exported React components, Vue and Svelte files, SwiftUI views (a private view counts as part of its parent).
 - **Pages:** Next, SvelteKit and Astro routes, and HTML pages.
 - **Icons:** the app's own, those from icon libraries (lucide, heroicons, react-icons, tabler, phosphor, radix), and SF Symbols.
 
-Each one comes out with the level it likely sits at, marked shown or not. A piece that draws nothing (a provider, analytics) goes on a `gusteau-sheet-skip:` line in the sheet, with why. The skill runs it until it lists nothing, and `check` fails until then.
+Each one comes out with the level it likely sits at, marked shown or not. A piece that draws nothing (a provider, analytics) goes on a `gusteau-sheet-skip:` line in the sheet, with why. The skill runs it until it lists nothing, and `check` fails until then. Every file in the sheet's own folder counts as the sheet, and `check` leaves the sheet's sample values alone.
 
 ```sh
 gusteau review

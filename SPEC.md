@@ -128,7 +128,7 @@ from the code (`sheet audit`), not from a registry. With `myc` on the PATH and a
   reads DECISIONS.md (and review items with verdict `reject`).
 - `prefs` lists kept taste; `candidates` lists groups held back from global;
   `promote <id>` and `demote <id>` move taste by hand.
-- `sheet init [--stack next|vite|react-bun|html] [--dir <folder>]` writes the
+- `sheet init [--stack next|vite|react-bun|html|swiftui] [--dir <folder>]` writes the
   design sheet as the app's own page, for the stack `package.json` names
   (Next: `src/design/Design.tsx`, a dev-only `app/design/page.tsx` and
   `app/api/design/[...path]/route.ts`; Vite: `src/design/` with `main.tsx`,
@@ -137,17 +137,22 @@ from the code (`sheet audit`), not from a registry. With `myc` on the PATH and a
   the frame's stylesheet (the tokens as `--d-*`), `fonts.css`, the review
   handler and an empty review file (`design/review.json`). It imports the
   stylesheets the app's entry imports, records the sheet and review paths in
-  project.yaml, and prints what is left to wire. A native app (an `.xcodeproj`
-  or `Package.swift`) gets no template. `sheet serve` serves the project and
-  the endpoint on 127.0.0.1 for a sheet with no server.
+  project.yaml (keeping any files it already lists; Next adds its
+  `app/design/page.tsx`), and prints what is left to wire. A SwiftUI app (an
+  `.xcodeproj` or `Package.swift`) gets `<App>/Design/DesignSheet.swift`, a
+  debug-only screen whose review box posts to `sheet serve`. `sheet serve
+  [--host]` serves the project and the endpoint, on 127.0.0.1 unless `--host`
+  opens it to the network.
 - `sheet audit [--json]` reads the code for what a sheet must show: exported
   components (PascalCase functions and consts in .tsx/.jsx, .vue and .svelte
-  files, SwiftUI views), pages (Next app/ and pages/, SvelteKit, Astro, static
+  files, non-private SwiftUI views, generic ones too), pages (Next app/ and pages/, SvelteKit, Astro, static
   .html; an app's index.html entry is `/`) and icons (an icons file or folder,
-  `…Icon`, icon-library imports, SF Symbols), each with a guessed level. It
-  marks each shown or not, from the sheet's files (project.yaml `sheet:`, else
-  a Design.tsx / DesignSheet.swift / sheet.html in the code): imported (any
-  name, or a whole module), or named and not declared by the sheet itself; a
+  `…Icon`, icon-library imports, SF Symbols on any line that hands one over),
+  each with a guessed level. It marks each shown or not, from the sheet's
+  files (project.yaml `sheet:`, else a Design.tsx / DesignSheet.swift /
+  sheet.html in the code, plus every code file in the sheet's own folder):
+  imported (any name, or a whole module), or named and not declared by the
+  sheet itself (a declared name that hides the app's is reported); a
   page when its route is framed (`[param]` takes a segment); an icon when
   named. `gusteau-sheet-skip: A, B — why` lines leave pieces off on purpose.
   It also lists items with no note and ids used twice. Exit 1 until a sheet
@@ -172,7 +177,7 @@ pictures as data URLs, saved under `shots/` beside the file), GET
 - `ref <name>` returns a saved reference sheet, or `not found`.
   `ref save <name> <file>` stores one written from the template.
 - `check` lints code for values that aren't tokens (CSS, JS/TS/JSX/TSX, QML,
-  HTML, Vue, Svelte), reports the sheet's gaps (`sheet.none` for a front end
+  HTML, Vue, Svelte, Swift), skipping the sheet's own files, reports the sheet's gaps (`sheet.none` for a front end
   with no sheet, `sheet.missing`, `sheet.note`, `sheet.duplicate`), and
   reports failures ranked by severity plus where each rule is checked (code,
   tokens.json only, the rendered page via `taste`, unchecked). Exit code 1 when
