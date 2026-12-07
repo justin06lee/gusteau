@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0
+
+What building whole sheets for a real product (a Next site, a Vite desktop app, a SwiftUI iPhone app) turned up:
+
+- **SwiftUI:**
+  - **Template:** `sheet init` writes a debug-only `DesignSheet.swift` with the six levels, item, state, symbol, template and phone helpers, and a review box posting to `sheet serve`. It keeps no navigation stack of its own, because a nested one resets.
+  - **Audit:** counts generic views, leaves `private` views to their parent, finds SF Symbols handed over any way (`systemImage:`, `symbol:`, ternaries), and reads `…Item(id:, note:)` items.
+  - **Check:** reads Swift paddings, spacings, corners and font sizes.
+- **`sheet serve`:** `--host` (a real phone can reach it), and `sheet --help`.
+- **A sheet in several files:** every code file in the sheet's own folder is part of it, `sheet init` keeps the files project.yaml lists, and Next's design route is listed with the sheet.
+- **`check` leaves the sheet's own files alone:** their sample values aren't the app's.
+- **The audit says when a name the sheet declares hides the app's piece** (the sheet's `Sheet`, a helper called `Search`), and how to fix it.
+- **React template:**
+  - **Next:** passes Next's lint (no state set in an effect, pictures allowed as `<img>`), and hands server components in through `server`.
+  - **Guards:** fixed overlays and modal dialogs stay in their item, and focus, `scrollIntoView` and autofocus don't scroll the sheet.
+  - **Pieces:** `State` takes `full`.
+  - **Tokens:** read Tailwind v4 (`:host`, `--spacing` steps, no `--tw-*`).
+- **The frame's sizes are fixed** (a 1240px sheet, 360px columns, 96px icon cells) instead of following the app's spacing.
+- **The skill and references:** patterns for server components, signed-in pages, a stubbed server, and Vite's own entry on sample data.
+
 ## 0.5.1
 
 - The AGENTS.md snippet calls the sheet the app's own page and points agents at `gusteau sheet audit`.

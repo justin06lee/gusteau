@@ -33,10 +33,13 @@ export type Piece = {
   shown: boolean;
   /** Why the sheet leaves it off, when it says so. */
   skipped?: string;
+  /** The sheet declares a name of its own that is this piece's, so naming it there doesn't show the app's. */
+  clash?: true;
 };
 export type SheetItem = { id: string; file: string; note: boolean };
 export type Audit = {
-  root: string; sheet: string[]; pieces: Piece[]; items: SheetItem[];
+  /** The sheet's files as project.yaml lists them (or as found), then every file of its own folder. */
+  root: string; listed: string[]; sheet: string[]; pieces: Piece[]; items: SheetItem[];
   missing: Piece[]; noNote: string[]; duplicate: string[];
   count: Record<PieceKind, { all: number; shown: number }>;
 };
@@ -120,7 +123,7 @@ export function inventory(dirs: string[], base = dirs[0]!, skipFiles: Set<string
       if (SKIP_FILE.test(inDir.split(sep).join("/")) || inDir.split(sep).some((d) => d.startsWith("."))) continue;
       const ext = extname(file);
       // the sheet's own wiring (its route, its entry page) says who wrote it
-      if (/\.(tsx|jsx|ts|js|html)$/.test(file) && (readText(file) ?? "").slice(0, 400).includes("gusteau sheet init")) continue;
+      if (/\.(tsx|jsx|ts|js|html|swift)$/.test(file) && (readText(file) ?? "").slice(0, 400).includes("gusteau sheet init")) continue;
       // a static site's pages
       if (ext === ".html") {
         if (!/^(design|sheet)\.html$/.test(basename(file)) && !/(^|\/)(public|static|assets|coverage|playwright-report)\//.test(inDir.split(sep).join("/"))) {
@@ -141,8 +144,9 @@ export function inventory(dirs: string[], base = dirs[0]!, skipFiles: Set<string
       const text = readText(file) ?? "";
       collectIcons(text, rel, icons);
       if (ext === ".swift") {
-        for (const m of text.matchAll(/\bstruct\s+([A-Z]\w*)\s*:\s*(?:[\w.]+\s*,\s*)*View\b/g))
-          if (!/Previews?$/.test(m[1]!)) out.push({ kind: "component", name: m[1]!, file: rel, level: guessLevel(m[1]!, text, "component") });
+        // generic views too (Composer<Content: View>); a private one is part of the view its file draws, and can't be named elsewhere
+        for (const m of text.matchAll(/^([ \t]*)((?:@\w+\s+)*(?:(?:public|internal|private|fileprivate)\s+)?)struct\s+([A-Z]\w*)\s*(?:<[^>{]*>)?\s*:\s*(?:[\w.]+\s*,\s*)*View\b/gm))
+          if (!/Previews?$/.test(m[3]!) && !/\b(private|fileprivate)\b/.test(m[2]!)) out.push({ kind: "component", name: m[3]!, file: rel, level: guessLevel(m[3]!, text, "component") });
         continue;
       }
       if (ext === ".vue" || ext === ".svelte") {
@@ -184,7 +188,10 @@ function collectIcons(text: string, rel: string, into: Map<string, { file: strin
       if (/^[A-Z]/.test(name) && !/^(type|LucideProps|LucideIcon|IconProps|IconType)$/.test(name) && !into.has(name)) into.set(name, { file: rel, from: m[2]! });
     }
   }
-  for (const m of text.matchAll(/(?:systemName|systemImage)\s*:\s*"([\w.]+)"/g)) if (!into.has(m[1]!)) into.set(m[1]!, { file: rel, from: "SF Symbols" });
+  // SF Symbols: every name on a line that hands one over (systemName:, systemImage:, symbol:, icon…), ternaries too
+  if (rel.endsWith(".swift"))
+    for (const line of text.split("\n").filter((l) => /systemName|systemImage|symbol|icon/i.test(l) && !/^\s*\/\//.test(l)))
+      for (const m of line.matchAll(/"([a-z0-9]+(?:\.[a-z0-9]+)*)"/g)) if (!into.has(m[1]!)) into.set(m[1]!, { file: rel, from: "SF Symbols" });
 }
 
 /** The items a sheet holds: `<Item id="…" note="…">` in a component sheet, `data-item="…" data-note="…"` in HTML. */
@@ -196,7 +203,27 @@ export function sheetItems(text: string, file: string): SheetItem[] {
     if (id) out.push({ id: id[1] ?? id[2] ?? id[3]!, file, note: /\bnote=\S/.test(tag) });
   }
   for (const m of text.matchAll(/<[a-z]+\b[^>]*\bdata-item="([^"]+)"[^>]*>/g)) out.push({ id: m[1]!, file, note: /\bdata-note="[^"]+"/.test(m[0]) });
+  // SwiftUI: SheetItem(id: "atoms/eye", name: "…", note: "…") { … }; an id built at run time isn't counted
+  if (file.endsWith(".swift"))
+    for (const m of text.matchAll(/\b[A-Z]\w*Item\s*(?:<[^>(]*>)?\(\s*id:\s*"((?:[^"\\]|\\.)*)"/g)) {
+      if (m[1]!.includes("\\(")) continue;
+      const call = callArgs(text, m.index! + m[0].indexOf("("));
+      out.push({ id: m[1]!, file, note: /\bnote:\s*"[^"]/.test(call) });
+    }
   return out;
+}
+
+/** A call's arguments, from its `(` to the matching `)`, past strings. */
+function callArgs(text: string, at: number): string {
+  let depth = 0, quote = false;
+  for (let i = at; i < text.length; i++) {
+    const c = text[i]!;
+    if (quote) { if (c === '"' && text[i - 1] !== "\\") quote = false; continue; }
+    if (c === '"') quote = true;
+    else if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return text.slice(at, i + 1);
+  }
+  return text.slice(at);
 }
 
 /** A JSX opening tag from `<` to its own `>`, past braces and quotes. */
@@ -248,10 +275,22 @@ export function sheetPaths(root: string): string[] {
   return codeRoots(root).flatMap((d) => walk(d)).filter((f) => SHEET_NAME.test(basename(f)) && !apart.some((a) => resolve(f).startsWith(a + sep))).map((f) => resolve(f));
 }
 
+const SHEET_DIR = /^(design|design-sheet|sheet)$/i;
+const SHEET_CODE = /\.(tsx|jsx|ts|js|vue|svelte|swift|html|astro)$/;
+
+/** Every file of the sheet: the ones project.yaml lists, and every code file in a folder of the sheet's own (design/). */
+export function sheetFiles(root: string): string[] {
+  const listed = sheetPaths(root).filter((f) => existsSync(f));
+  const out = new Set(listed);
+  for (const f of listed) if (SHEET_DIR.test(basename(dirname(f)))) for (const x of walk(dirname(f))) if (SHEET_CODE.test(x)) out.add(resolve(x));
+  return [...out];
+}
+
 /** What the project's front end is made of, and how much of it its design sheet shows. */
 export function audit(root = process.cwd()): Audit {
   root = resolve(root);
-  const sheet = sheetPaths(root).filter((f) => existsSync(f));
+  const listed = sheetPaths(root).filter((f) => existsSync(f));
+  const sheet = sheetFiles(root);
   const texts = sheet.map((f) => readText(f) ?? "");
   const code = stripComments(texts.join("\n"));
   const skips = new Map(texts.flatMap((t) => [...skipsIn(t)]));
@@ -264,12 +303,12 @@ export function audit(root = process.cwd()): Audit {
     if (/^[A-Z]\w*$/.test(def)) imported.add(def);
     for (const part of named.split(",")) { const n = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]!.trim(); if (n) imported.add(n); }
   }
-  const declared = new Set([...code.matchAll(/\b(?:function|const|let|class)\s+([A-Z]\w*)/g)].map((m) => m[1]!));
+  const declared = new Set([...code.matchAll(/\b(?:function|const|let|class|struct|enum)\s+([A-Z]\w*)/g)].map((m) => m[1]!));
   // the sheet's own files aren't pieces of the app: its folder when it has one of its own (design/), else its files
   const skipFiles = new Set(sheet);
-  for (const f of sheet) {
+  for (const f of listed) {
     const d = dirname(f);
-    if (/^(design|design-sheet|sheet)$/i.test(basename(d))) for (const x of walk(d)) skipFiles.add(resolve(x));
+    if (SHEET_DIR.test(basename(d))) for (const x of walk(d)) skipFiles.add(resolve(x));
   }
   const apart = platformOf(root) ? [] : platformRoots(root).map((p) => p.root);
   const dirs = codeRoots(root);
@@ -279,7 +318,8 @@ export function audit(root = process.cwd()): Audit {
     const shown = !!skipped
       || (p.kind === "page" ? routeRe(p.route!).test(code) || (p.file.endsWith(".html") && code.includes(basename(p.file)) && p.route !== "/index.html")
         : covered.has(abs) || imported.has(p.name) || (!declared.has(p.name) && new RegExp(`(?<![\\w.-])${escapeRe(p.name)}(?![\\w-])`).test(code)));
-    return { ...p, shown, ...(skipped ? { skipped } : {}) };
+    const clash = !shown && p.kind !== "page" && declared.has(p.name);
+    return { ...p, shown, ...(skipped ? { skipped } : {}), ...(clash ? { clash: true as const } : {}) };
   });
   // a static site's index.html is its "/" too
   for (const p of pieces) if (p.kind === "page" && /(^|\/)index\.html$/.test(p.route!) && !p.shown) p.shown = routeRe(p.route!.replace(/index\.html$/, "")).test(code) || code.includes(p.route!.slice(1));
@@ -290,7 +330,7 @@ export function audit(root = process.cwd()): Audit {
     return [k, { all: all.length, shown: all.filter((p) => p.shown).length }];
   })) as Audit["count"];
   return {
-    root, sheet, pieces, items, count,
+    root, listed, sheet, pieces, items, count,
     missing: pieces.filter((p) => !p.shown),
     noNote: items.filter((i) => !i.note && !/^tokens-/.test(i.id)).map((i) => i.id),
     duplicate: [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))],
@@ -320,10 +360,11 @@ export function auditFailures(a: Audit): Failure[] {
     ...a.missing.map((p) => ({
       severity: 1, rule: "sheet.missing", where: p.kind === "page" ? `${p.file} (${p.route})` : `${p.file}#${p.name}`,
       message: `${p.kind === "page" ? `the page ${p.route}` : `${p.kind === "icon" ? "the icon" : "the " + p.level} ${p.name}`} isn't on the design sheet`,
-      fix: p.kind === "page" ? `frame it live on the sheet (an iframe of ${p.route})` : p.kind === "icon" ? "name it on the sheet's icon item" : `an <Item> with the real ${p.name} and sample data, under ${p.level}s; or name it on a gusteau-sheet-skip line with why, if it draws nothing`,
+      fix: p.clash ? `the sheet declares a ${p.name} of its own, which hides the app's: import the app's under another name (import { ${p.name} as App${p.name} }) and show it, or rename the sheet's`
+        : p.kind === "page" ? `frame it live on the sheet (an iframe of ${p.route})` : p.kind === "icon" ? "name it on the sheet's icon item" : `an <Item> with the real ${p.name} and sample data, under ${p.level}s; or name it on a gusteau-sheet-skip line with why, if it draws nothing`,
     })),
-    ...a.noNote.map((id) => ({ severity: 1, rule: "sheet.note", where: `${a.sheet.map(rel).join(", ")} #${id}`, message: `the sheet's item ${id} has no note`, fix: "one or two lines: what it is, and why it looks the way it does" })),
-    ...a.duplicate.map((id) => ({ severity: 1, rule: "sheet.duplicate", where: `${a.sheet.map(rel).join(", ")} #${id}`, message: `two items on the sheet are ${id}; their verdicts and threads would mix`, fix: "give each its own id" })),
+    ...a.noNote.map((id) => ({ severity: 1, rule: "sheet.note", where: `${a.items.find((i) => i.id === id)?.file ?? rel(a.listed[0] ?? a.root)} #${id}`, message: `the sheet's item ${id} has no note`, fix: "one or two lines: what it is, and why it looks the way it does" })),
+    ...a.duplicate.map((id) => ({ severity: 1, rule: "sheet.duplicate", where: `${a.items.filter((i) => i.id === id).map((i) => i.file).join(", ")} #${id}`, message: `two items on the sheet are ${id}; their verdicts and threads would mix`, fix: "give each its own id" })),
   ];
 }
 
@@ -331,8 +372,9 @@ export function auditFailures(a: Audit): Failure[] {
 export function formatAudit(a: Audit, name: string): string {
   const rel = (f: string) => relative(a.root, f) || f;
   if (!a.pieces.length) return `${name}: no components, pages or icons found in ${codeRoots(a.root).map(rel).join(", ")}`;
+  const files = a.listed.length > 2 ? `${rel(a.listed[0]!)} and ${a.listed.length - 1} more files` : a.listed.map(rel).join(", ");
   const head = a.sheet.length
-    ? `${name}: the design sheet (${a.sheet.map(rel).join(", ")}) shows ${coverageLine(a)}; ${plural(a.items.length, "item")}.`
+    ? `${name}: the design sheet (${files}) shows ${coverageLine(a)}; ${plural(a.items.length, "item")}.`
     : `${name}: no design sheet yet. The front end has ${sizeLine(a)}. \`gusteau sheet init\` makes one; every piece below goes on it.`;
   const out = [head];
   const order: Level[] = ["atom", "molecule", "organism", "template", "page"];
@@ -351,6 +393,8 @@ export function formatAudit(a: Audit, name: string): string {
         out.push(`    icons from ${lib}: ${icons.filter((p) => p.from === lib).map((p) => p.name).join(", ")}`);
     }
   }
+  const clash = a.missing.filter((p) => p.clash);
+  if (clash.length) out.push("", `Names the sheet declares itself, hiding the app's own: ${clash.map((p) => `${p.name} (${p.file})`).join(", ")}. Import the app's under another name (import { X as AppX }) and show it, or rename the sheet's.`);
   const skipped = a.pieces.filter((p) => p.skipped);
   if (skipped.length) out.push("", `Left off on purpose: ${skipped.map((p) => `${p.name} (${p.skipped})`).join("; ")}`);
   if (a.noNote.length) out.push("", `Items with no note: ${a.noNote.join(", ")}`);

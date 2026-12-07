@@ -1,0 +1,442 @@
+// The design sheet, written by `gusteau sheet init` for a SwiftUI app: every piece of the app, drawn by its own
+// views on made-up data, in six levels: tokens, atoms, molecules, organisms, templates and pages. Debug builds
+// only; a release build has none of it. Open it from the app's entry with a launch argument:
+//
+//   #if DEBUG
+//   if ProcessInfo.processInfo.arguments.contains("-design") { DesignSheet() } else { RootView() }
+//   #endif
+//
+// Each item takes a verdict and a note. They go to `gusteau sheet serve` on the Mac (http://127.0.0.1:4747,
+// which the simulator reaches as the Mac itself; a real device passes `-review http://<mac>.local:4747` and the
+// Mac runs `gusteau sheet serve --host 0.0.0.0`). With nothing listening, notes stay on the device, and Copy
+// Review hands them over. `-design-item <id>` opens the sheet on one item alone, for a screenshot.
+//
+// It is done when it shows everything: `gusteau sheet audit` lists every view and SF Symbol the app has that
+// isn't on it yet. A view the sheet must show has to be visible to it: one that is `private` is drawn by its
+// parent's item and isn't asked for. A piece that draws nothing of its own goes on a skip line, with why:
+//   // gusteau-sheet-skip: AppDelegate — it draws nothing
+//
+// Keep no NavigationStack of the sheet's own: a screen with its own stack (settings, a sheet) inside another
+// stack's pushed screen sends it back to its first page. The sheet switches levels itself.
+#if DEBUG
+import SwiftUI
+import UIKit
+
+enum SheetLevel: String, CaseIterable, Identifiable, Hashable {
+    case tokens, atoms, molecules, organisms, templates, pages
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+
+    var words: String {
+        switch self {
+        case .tokens: "Colors, type, space, corners, motion"
+        case .atoms: "The smallest pieces: every SF Symbol by name, buttons in every state, fields"
+        case .molecules: "Atoms put together into one thing that does one job: a row, a card"
+        case .organisms: "Sections of a screen: lists, sheets, headers"
+        case .templates: "Each screen's layout, as proportions"
+        case .pages: "Every screen, live, on made-up data"
+        }
+    }
+}
+
+/// One item asked for at launch (`-design-item atoms/button`), shown alone.
+enum SheetFocus {
+    static let item: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let at = args.firstIndex(of: "-design-item"), at + 1 < args.count else { return nil }
+        return args[at + 1]
+    }()
+
+    static var level: SheetLevel? {
+        item.flatMap { $0.split(separator: "/").first.flatMap { SheetLevel(rawValue: String($0)) } }
+    }
+}
+
+/// The sheet: the six levels, and where the notes go.
+struct DesignSheet: View {
+    @State private var review = SheetReview()
+    @State private var level: SheetLevel? = SheetFocus.level
+
+    var body: some View {
+        Group {
+            if let level {
+                SheetLevelPage(level: level) { withAnimation(.snappy(duration: 0.25)) { self.level = nil } }
+                    .transition(.move(edge: .trailing))
+            } else {
+                index.transition(.move(edge: .leading))
+            }
+        }
+        .environment(review)
+        .task {
+            // the agent's answers show up while the sheet is open
+            while !Task.isCancelled {
+                await review.load()
+                try? await Task.sleep(for: .seconds(6))
+            }
+        }
+    }
+
+    private var index: some View {
+        Form {
+            Section {
+                ForEach(SheetLevel.allCases) { one in
+                    Button {
+                        withAnimation(.snappy(duration: 0.25)) { level = one }
+                    } label: {
+                        LabeledContent {
+                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                        } label: {
+                            Text(one.title)
+                            Text(one.words)
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } header: {
+                Text("__NAME__ design sheet").font(.largeTitle.bold()).foregroundStyle(.primary).textCase(nil)
+            }
+            Section {
+                LabeledContent("Notes", value: review.online ? "Sent to gusteau" : "Kept on this device")
+                if !review.online {
+                    Button("Copy Review") { UIPasteboard.general.string = review.markdown }
+                }
+            } footer: {
+                Text(review.online
+                    ? "Notes go to \(review.endpoint.absoluteString); the answers show under each item."
+                    : "Nothing answers at \(review.endpoint.absoluteString). Run `gusteau sheet serve` on the Mac to send notes there.")
+            }
+        }
+    }
+}
+
+/// One level, its items one under another.
+struct SheetLevelPage: View {
+    var level: SheetLevel
+    var back: () -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 36) {
+                switch level {
+                case .tokens: TokensLevel()
+                case .atoms: AtomsLevel()
+                case .molecules: MoleculesLevel()
+                case .organisms: OrganismsLevel()
+                case .templates: TemplatesLevel()
+                case .pages: PagesLevel()
+                }
+            }
+            .padding()
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ZStack {
+                Text(level.title).font(.headline)
+                HStack {
+                    Button(action: back) { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Levels")
+                    Spacer()
+                }
+            }
+            .padding(.horizontal)
+            .background(.bar)
+        }
+    }
+}
+
+// MARK: the levels: fill each with every piece of the app
+
+struct TokensLevel: View {
+    var body: some View {
+        SheetItem(id: "tokens/color", name: "Color", note: "What each color is for: the ground, the surfaces on it, the text and its quieter tones, the accent and what it marks.") {
+            // HStack { swatch(.accentColor, "accent") … }
+            Text("The app's colors, each with its name")
+        }
+    }
+}
+
+struct AtomsLevel: View {
+    var body: some View {
+        SheetItem(id: "atoms/symbols", name: "SF Symbols", note: "Which symbols, at which weights and sizes, go where.") {
+            SheetSymbols(names: ["chevron.right"]) // every symbol the app names: `gusteau sheet audit` lists them
+        }
+        // SheetItem(id: "atoms/button", name: "Button", note: "…") { SheetState("primary") { … }; SheetState("disabled") { … } }
+    }
+}
+
+struct MoleculesLevel: View { var body: some View { EmptyView() } }
+struct OrganismsLevel: View { var body: some View { EmptyView() } }
+
+struct TemplatesLevel: View {
+    var body: some View {
+        // SheetItem(id: "templates/home", name: "Home", note: "…") { SheetTemplate(rows: [("header", 1), ("list", 6), ("tab bar", 1)]) }
+        EmptyView()
+    }
+}
+
+struct PagesLevel: View {
+    var body: some View {
+        // SheetItem(id: "pages/home", name: "Home", note: "…", bare: true) { SheetPhone { HomeView(model: .sample) } }
+        EmptyView()
+    }
+}
+
+// MARK: an item, and what it holds
+
+/// One piece: its name, a note on what it is and why it looks so, the piece itself, and the review.
+struct SheetItem<Content: View>: View {
+    var id: String
+    var name: String
+    var note: String
+    /// Drawn to the box's edges: a whole screen, a sheet.
+    var bare = false
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if let only = SheetFocus.item, only != id {
+            EmptyView()
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                content
+                    .padding(bare ? 0 : 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16, style: .continuous))
+                SheetReviewBox(id: id, name: name)
+            }
+            .accessibilityIdentifier("item.\(id)")
+        }
+    }
+}
+
+/// One state of a piece (primary, disabled, empty, loading, error), under its name.
+struct SheetState<Content: View>: View {
+    var label: String
+    @ViewBuilder var content: Content
+
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label.uppercased()).font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Every SF Symbol by name.
+struct SheetSymbols: View {
+    var names: [String]
+    var size: CGFloat = 20
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 12) {
+            ForEach(names, id: \.self) { name in
+                VStack(spacing: 6) {
+                    Image(systemName: name).font(.system(size: size)).frame(height: size + 8)
+                    Text(name).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
+}
+
+/// A screen's layout as proportions: its regions, top to bottom, each with its share of the height.
+struct SheetTemplate: View {
+    var rows: [(String, CGFloat)]
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Text(row.0)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 6))
+                    .frame(height: 24 * row.1)
+            }
+        }
+        .frame(maxWidth: 220)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// A whole screen at a phone's size, scaled to sit on the sheet and still live; Open shows it whole.
+struct SheetPhone<Content: View>: View {
+    var height: CGFloat = 800
+    @ViewBuilder var content: Content
+    @State private var whole = false
+
+    static var width: CGFloat { 393 }
+
+    var body: some View {
+        GeometryReader { box in
+            let scale = min(1, box.size.width / Self.width)
+            content
+                .frame(width: Self.width, height: height)
+                .clipShape(.rect(cornerRadius: 30, style: .continuous))
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: Self.width * scale, height: height * scale, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
+        }
+        .frame(height: height * 0.86)
+        .overlay(alignment: .bottomTrailing) {
+            Button("Open") { whole = true }.buttonStyle(.bordered).padding(10)
+        }
+        .sheet(isPresented: $whole) { content.presentationDragIndicator(.visible) }
+    }
+}
+
+// MARK: the review
+
+/// The verdicts and notes: kept by `gusteau sheet serve` when it answers, else on this device.
+@Observable @MainActor
+final class SheetReview {
+    struct Entry: Codable, Hashable {
+        var author: String
+        var text: String
+        var at: String?
+    }
+
+    struct Thread: Codable {
+        var verdict: String?
+        var thread: [Entry]
+
+        init(verdict: String? = nil, thread: [Entry] = []) {
+            self.verdict = verdict
+            self.thread = thread
+        }
+
+        init(from decoder: Decoder) throws {
+            let box = try decoder.container(keyedBy: CodingKeys.self)
+            verdict = try box.decodeIfPresent(String.self, forKey: .verdict)
+            thread = try box.decodeIfPresent([Entry].self, forKey: .thread) ?? []
+        }
+    }
+
+    struct Whole: Codable {
+        var items: [String: Thread]
+    }
+
+    static let verdicts: [(id: String, label: String)] = [("approve", "Looks right"), ("change", "Change it"), ("discuss", "Discuss")]
+    private static let kept = "design-review"
+
+    private(set) var items: [String: Thread] = [:]
+    private(set) var online = false
+    let endpoint: URL
+
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        let given = args.firstIndex(of: "-review").flatMap { $0 + 1 < args.count ? URL(string: args[$0 + 1]) : nil }
+        endpoint = given ?? URL(string: "http://127.0.0.1:4747")!
+        if let data = UserDefaults.standard.data(forKey: Self.kept), let whole = try? JSONDecoder().decode(Whole.self, from: data) {
+            items = whole.items
+        }
+    }
+
+    private var route: URL { endpoint.appending(path: "api/design/review") }
+
+    func load() async {
+        var request = URLRequest(url: route)
+        request.timeoutInterval = 3
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            items = try JSONDecoder().decode(Whole.self, from: data).items
+            online = true
+        } catch {
+            online = false
+        }
+    }
+
+    /// A verdict (nil takes it back), a note, or both.
+    func say(_ id: String, verdict: String?? = .none, text: String? = nil) async {
+        let words = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if online {
+            var body: [String: Any] = ["id": id]
+            if let verdict { body["verdict"] = verdict ?? NSNull() }
+            if !words.isEmpty { body["text"] = words }
+            var request = URLRequest(url: route)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            request.timeoutInterval = 4
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               let whole = try? JSONDecoder().decode(Whole.self, from: data) {
+                items = whole.items
+                return
+            }
+            online = false
+        }
+        var thread = items[id] ?? Thread()
+        if let verdict { thread.verdict = verdict }
+        if !words.isEmpty {
+            thread.thread.append(Entry(author: "you", text: words, at: ISO8601DateFormatter().string(from: .now)))
+        }
+        items[id] = thread
+        if let data = try? JSONEncoder().encode(Whole(items: items)) {
+            UserDefaults.standard.set(data, forKey: Self.kept)
+        }
+    }
+
+    /// The review as markdown, to paste into a chat.
+    var markdown: String {
+        items.keys.sorted().map { id in
+            let thread = items[id]!
+            let head = "## \(id)" + (thread.verdict.map { " (\($0))" } ?? "")
+            return ([head] + thread.thread.map { "- \($0.author): \($0.text)" }).joined(separator: "\n")
+        }
+        .joined(separator: "\n\n")
+    }
+}
+
+/// Under each item: the verdicts, the thread, and a field for a note.
+struct SheetReviewBox: View {
+    var id: String
+    var name: String
+    @Environment(SheetReview.self) private var review
+    @State private var words = ""
+
+    var body: some View {
+        let thread = review.items[id] ?? SheetReview.Thread()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(SheetReview.verdicts, id: \.id) { verdict in
+                    let picked = thread.verdict == verdict.id
+                    Button(verdict.label) {
+                        Task { await review.say(id, verdict: .some(picked ? nil : verdict.id)) }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(picked ? .accentColor : .secondary)
+                    .font(.caption)
+                    .accessibilityAddTraits(picked ? .isSelected : [])
+                }
+            }
+            ForEach(Array(thread.thread.enumerated()), id: \.offset) { _, entry in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(entry.author == "claude" ? "Claude" : "You").font(.caption.bold())
+                    Text(entry.text).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(entry.author == "claude" ? .secondary : .primary)
+            }
+            TextField("A note on \(name)…", text: $words)
+                .font(.footnote)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.send)
+                .onSubmit {
+                    let said = words
+                    words = ""
+                    Task { await review.say(id, text: said) }
+                }
+        }
+    }
+}
+#endif

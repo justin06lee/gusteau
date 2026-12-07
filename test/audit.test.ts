@@ -181,7 +181,15 @@ describe("sheet init for the app's stack", () => {
     const route = readFileSync(join(root, "src", "app", "api", "design", "[...path]", "route.ts"), "utf8");
     expect(route).toContain(`import { handleReview } from "../../../../design/review-handler";`);
     expect(route).toContain(`join(process.cwd(), "design/review.json")`);
-    expect(loadProject(root)).toMatchObject({ sheet: "src/design/Design.tsx", review: "design/review.json" });
+    expect(loadProject(root)).toMatchObject({ sheet: ["src/design/Design.tsx", "src/app/design/page.tsx"], review: "design/review.json" });
+    // lint-clean for Next: no setState in an effect, pictures allowed as <img>
+    const text = readFileSync(s.sheet, "utf8");
+    expect(text).not.toMatch(/useEffect\(\(\) => set\w+\(/);
+    expect(text).toContain("eslint-disable @next/next/no-img-element");
+    // a second init keeps the files the project already lists
+    saveProject({ sheet: ["src/design/Design.tsx", "src/design/levels.tsx"] }, root);
+    initSheet(root);
+    expect(loadProject(root).sheet).toEqual(["src/design/Design.tsx", "src/app/design/page.tsx", "src/design/levels.tsx"]);
     // the route files it wrote aren't pieces of the app
     expect(audit(root).pieces.some((p) => p.route === "/design")).toBe(false);
   });
@@ -219,11 +227,92 @@ describe("sheet init for the app's stack", () => {
     expect(readFileSync(join(dirname(s.sheet), "sheet.css"), "utf8")).toContain(css);
   });
 
-  test("a native app gets no template, and is told where its sheet goes", () => {
+  test("SwiftUI: a debug-only sheet screen in the app's own folder, posting to sheet serve", () => {
     const root = tmp();
     initProject(root, "an iPhone app");
-    mkdirSync(join(root, "App.xcodeproj"));
-    expect(() => initSheet(root)).toThrow(/screen in the app itself/);
+    mkdirSync(join(root, "Quill.xcodeproj"));
+    put(root, { "Quill/HomeView.swift": `import SwiftUI\nstruct HomeView: View { var body: some View { Image(systemName: "bolt") } }\n` });
+    const s = initSheet(root);
+    expect(s.stack).toBe("swiftui");
+    expect(s.sheet).toBe(join(root, "Quill", "Design", "DesignSheet.swift"));
+    const text = readFileSync(s.sheet, "utf8");
+    expect(text).toContain("#if DEBUG");
+    expect(text).toContain(` design sheet")`);
+    expect(s.next.join("\n")).toContain("-design");
+    // the sheet's own views aren't the app's; its items are read
+    const a = audit(root);
+    expect(a.pieces.map((p) => p.name)).toEqual(["HomeView", "bolt"]);
+    expect(a.items.map((i) => i.id)).toEqual(["tokens/color", "atoms/symbols"]);
+  });
+});
+
+describe("what caveira's sheets turned up", () => {
+  test("SwiftUI: generic views counted, private ones left to their parent, symbols handed over any way", () => {
+    const root = tmp();
+    initProject(root, "an iPhone app");
+    put(root, { "App/Views.swift": `import SwiftUI
+struct Composer<Field: View>: View { var body: some View { Image(systemName: stops ? "stop.fill" : "arrow.up") } }
+struct RowGroup: View, Equatable { var body: some View { Label("Chats", systemImage: "bubble.left") } }
+private struct Inner: View { var body: some View { Text("x") } }
+fileprivate struct Other: View { var body: some View { Glyph(symbol: "bolt.horizontal") } }
+` });
+    const a = audit(root);
+    expect(a.pieces.filter((p) => p.kind === "component").map((p) => p.name)).toEqual(["Composer", "RowGroup"]);
+    expect(a.pieces.filter((p) => p.kind === "icon").map((p) => p.name).sort()).toEqual(["arrow.up", "bolt.horizontal", "bubble.left", "stop.fill"]);
+  });
+
+  test("SwiftUI sheet items, with their notes; ids built at run time aren't counted", () => {
+    expect(sheetItems(`SheetItem(id: "atoms/eye", name: "Eye", note: "The mark.") { Eye() }
+SheetItem(
+  id: "atoms/skull",
+  name: "Skull"
+) { Skull() }
+SheetItem(id: "pages/\\(id)", name: name, note: note) { }`, "S.swift")).toEqual([{ id: "atoms/eye", file: "S.swift", note: true }, { id: "atoms/skull", file: "S.swift", note: false }]);
+  });
+
+  test("a name the sheet declares itself hides the app's piece: the audit says so", () => {
+    const root = tmp();
+    initProject(root, "a notes app");
+    put(root, {
+      "src/Sheet.tsx": `export function Sheet() { return <div />; }\n`,
+      "design/Design.tsx": `function Sheet() { return <Item id="x" title="X" note="n"><Sheet /></Item>; }\n`,
+    });
+    saveProject({ sheet: "design/Design.tsx" }, root);
+    const a = audit(root);
+    expect(a.missing.map((p) => [p.name, p.clash])).toEqual([["Sheet", true]]);
+    expect(auditFailures(a)[0]!.fix).toContain("import { Sheet as AppSheet }");
+    expect(formatAudit(a, "Notes")).toContain("Names the sheet declares itself, hiding the app's own: Sheet (src/Sheet.tsx)");
+  });
+
+  test("every file in the sheet's own folder is part of it, and check leaves the sheet's stand-in values alone", async () => {
+    const root = tmp();
+    initProject(root, "a notes app");
+    put(root, {
+      "src/Card.tsx": `export function Card() { return <div />; }\n`,
+      "src/design/Design.tsx": `import { Levels } from "./levels";\nexport const D = () => <Levels />;\n`,
+      "src/design/levels.tsx": `import { Card } from "../Card";\nexport const Levels = () => <Item id="card" title="Card" note="A card."><div style={{ padding: 13, color: "#ff00aa" }}><Card /></div></Item>;\n`,
+    });
+    saveProject({ sheet: "src/design/Design.tsx" }, root);
+    const a = audit(root);
+    expect(a.missing).toEqual([]);
+    expect(a.items.map((i) => i.id)).toEqual(["card"]);
+    expect(a.listed).toEqual([join(root, "src", "design", "Design.tsx")]);
+    expect((await check({ root })).failures).toEqual([]);
+  });
+
+  test("check reads Swift: paddings, spacings, corners and font sizes off the scale", async () => {
+    const root = tmp();
+    initProject(root, "an iPhone app");
+    put(root, { "App/Row.swift": `import SwiftUI
+struct Row: View { var body: some View {
+  HStack(spacing: 6) { Text("x").font(.system(size: 15)) }
+    .padding(.horizontal, 11)
+    .background(.gray, in: .rect(cornerRadius: 18))
+} }
+` });
+    saveProject({ sheet: "App/Design/DesignSheet.swift" }, root);
+    const values = (await check({ root })).failures.filter((f) => f.rule === "values.tokens").map((f) => f.message);
+    expect(values).toEqual(expect.arrayContaining(["spacing 6 isn't a token", "size 15 isn't a token", "padding 11 isn't a token", "cornerRadius 18 isn't a token"]));
   });
 });
 

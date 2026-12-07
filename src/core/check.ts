@@ -4,18 +4,18 @@ import { EXPORT_MARK } from "./export";
 import { loadForm, loadKind, rulesFor } from "./kind";
 import { loadRules, type Rule } from "./rules";
 import { codeRoots, platformOf, platformRoots } from "./project";
-import { audit, auditFailures } from "./audit";
+import { audit, auditFailures, sheetFiles } from "./audit";
 import { readText, walk } from "./store";
 import { TASTE_RULES } from "./taste";
 import { type Failure, loadTokens, tokensPath, validateTokens } from "./tokens";
 
 type Kind = "color" | "radius" | "type" | "space";
 const SEVERITY: Record<Kind, number> = { color: 3, radius: 2, type: 2, space: 1 };
-const EXT = /\.(css|scss|sass|less|html|vue|svelte|astro|jsx|tsx|js|ts|qml)$/;
+const EXT = /\.(css|scss|sass|less|html|vue|svelte|astro|jsx|tsx|js|ts|qml|swift)$/;
 
 const kindOf = (prop: string): Kind | null =>
   /radius/i.test(prop) ? "radius"
-  : /font[-.]?(size|pixelSize|pointSize)|fontSize|line-?height|^text$|^leading$/i.test(prop) ? "type"
+  : /font[-.]?(size|pixelSize|pointSize)|fontSize|line-?height|^text$|^leading$|^size$/i.test(prop) ? "type"
   : /^(padding|margin|gap|spacing|row-?gap|column-?gap|p[xytrbl]?|m[xytrbl]?|space-[xy])|padding|margins?$/i.test(prop) ? "space"
   : null;
 
@@ -49,6 +49,11 @@ const PATTERNS: { ext: RegExp; re: RegExp }[] = [
   { ext: /\.(jsx|tsx|js|ts|vue|svelte|astro)$/, re: /\b(borderRadius|border\w+Radius|padding\w*|margin\w*|gap|rowGap|columnGap|fontSize)\s*:\s*(['"`]?\d+(?:\.\d+)?(?:px|rem)?['"`]?)/g },
   // tailwind arbitrary values: `rounded-[9px]`, `p-[5px]`, `text-[14px]`
   { ext: /\.(html|jsx|tsx|js|ts|vue|svelte|astro)$/, re: /\b(rounded(?:-[a-z]+)?|p[xytrbl]?|m[xytrbl]?|gap(?:-[xy])?|space-[xy]|text|leading)-\[(-?\d+(?:\.\d+)?(?:px|rem))\]/g },
+  // SwiftUI literals: `.padding(13)`, `.padding(.horizontal, 10)`, `spacing: 6`, `cornerRadius: 18`, `.font(.system(size: 15))`
+  { ext: /\.swift$/, re: /\.(padding)\(\s*(?:\.\w+\s*,\s*|\[[^\]]*\]\s*,\s*)?(\d+(?:\.\d+)?)\s*\)/g },
+  { ext: /\.swift$/, re: /\b(spacing|cornerRadius)\s*:\s*(\d+(?:\.\d+)?)\b/g },
+  { ext: /\.swift$/, re: /\.(cornerRadius)\(\s*(\d+(?:\.\d+)?)\s*\)/g },
+  { ext: /\.swift$/, re: /\.system\(\s*(size)\s*:\s*(\d+(?:\.\d+)?)/g },
   // QML literals: `radius: 9`, `font.pixelSize: 14`, `anchors.margins: 8`
   { ext: /\.qml$/, re: /\b(radius|spacing|padding|\w+Padding|(?:anchors\.)?\w*[mM]argins?|font\.pixelSize|font\.pointSize)\s*:\s*(-?\d+(?:\.\d+)?)\s*(?=[;\n}]|$)/g },
 ];
@@ -174,7 +179,9 @@ export async function check(opts: { root?: string; tokens?: string; rules?: Rule
   else {
     // a platform's code is checked against its own tokens; a product's, without its platforms' folders
     const apart = platformOf(root) ? [] : platformRoots(root).map((p) => p.root);
-    for (const dir of codeRoots(root)) failures.push(...lint(dir, source.values, [source.path], scanned, apart));
+    // the design sheet's own files hold stand-in values (sample data, frames); they aren't the app's
+    const skip = [source.path, ...sheetFiles(root)];
+    for (const dir of codeRoots(root)) failures.push(...lint(dir, source.values, skip, scanned, apart));
     if (!opts.tokens) failures.push(...validateTokens(source.values as any, rules));
   }
   // the design sheet's gaps: a front end with no sheet, pieces of it the sheet doesn't show, items with no note

@@ -108,14 +108,16 @@ sheet's item ids are its slugs, and `gusteau review` still reports what changed
 since the user approved it.
 
 ```sh
-gusteau sheet init            # reads the stack from package.json: next, vite, react-bun or html (--stack to choose)
+gusteau sheet init            # reads the stack: next, vite, react-bun, html, or swiftui for an Xcode project (--stack to choose)
 gusteau sheet audit           # every component, page and icon in the code, and which the sheet doesn't show yet
 ```
 
 `sheet init` writes the page, its frame, the review endpoint and the review
 file, notes them in `.gusteau/project.yaml`, and prints what's left to wire
-(the Vite plugin line, the Bun handler, the providers). A native app gets a
-debug-only screen in the app instead (`references/sheet.md`).
+(the Vite plugin line, the Bun handler, the providers). A SwiftUI app gets a
+debug-only screen in the app (`DesignSheet.swift`). `references/sheet.md` has
+each stack's wiring and the patterns for what the helpers don't cover: server
+components, signed-in pages, a stubbed server.
 
 ### The adoption pass: an app that already exists
 
@@ -154,9 +156,9 @@ whether to continue.
    - **Templates:** each distinct layout as a proportion diagram
      (`<Template columns="256px 1fr">`).
    - **Pages:** every route live (`<Page src="/pricing">`). Frame dynamic
-     routes with a real sample (`/articles/<a real slug>`). For a page behind
-     sign-in, use a sample session or the dev sign-in. If there's neither,
-     frame what a visitor sees and say so in its note.
+     routes with a real sample (`/articles/<a real slug>`). For pages behind
+     sign-in, add a dev-only sample session and a visitor/member/admin
+     switch (`references/sheet.md`); never a real account.
 5. **A note on every item.** One or two lines on what it is and why it looks
    the way it does, specific to this app. Take the why from the code, its
    comments, the design docs and DECISIONS, and the git log. "A button"
@@ -164,6 +166,8 @@ whether to continue.
 6. **Close the gaps.** Run `gusteau sheet audit` until it lists nothing. A piece
    that draws nothing of its own (a provider, analytics, JSON-LD) goes on a
    skip line with why: `// gusteau-sheet-skip: Telemetry, JsonLd — they draw nothing`.
+   If the audit says a name the sheet declares hides the app's, import the
+   app's under another name.
 7. **Look at all of it.** Open the sheet and go level by level with small
    screenshots, and read the console (`web_logs`). An item that is empty,
    throws, or draws differently from the app isn't done.

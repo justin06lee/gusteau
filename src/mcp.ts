@@ -25,7 +25,7 @@ const platform = z.string().optional().describe("One of the product's platforms 
 const at = (a: { root?: string; platform?: string }) => resolveRoot(a.root ?? process.cwd(), a.platform);
 
 export function server(): McpServer {
-  const s = new McpServer({ name: "gusteau", version: "0.5.1" });
+  const s = new McpServer({ name: "gusteau", version: "0.6.0" });
 
   s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform } },
     async (a) => text(compileBrief(at(a))));

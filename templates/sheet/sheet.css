@@ -2,7 +2,7 @@
    under names of the frame's own (--d-*), so they never meet the app's: the specimens inside are drawn by the app's
    real stylesheet, whatever it calls its variables. `gusteau sheet init --force` writes it again from the tokens. */
 /*__FRAME__*/
-.design { max-width: calc(var(--d-s-5) * 26); margin: 0 auto; padding: var(--d-s-5) var(--d-s-4); font-family: var(--d-font-body), system-ui, sans-serif; font-size: var(--d-t-body); color: var(--d-text); background: var(--d-bg); line-height: var(--d-leading); }
+.design { max-width: var(--d-width); margin: 0 auto; padding: var(--d-s-5) var(--d-s-4); font-family: var(--d-font-body), system-ui, sans-serif; font-size: var(--d-t-body); color: var(--d-text); background: var(--d-bg); line-height: var(--d-leading); }
 .design h1, .design h2, .design h3 { font-family: var(--d-font-heading), system-ui, sans-serif; line-height: var(--d-leading-tight); margin: 0; }
 .design h1 { font-size: var(--d-t-lg); }
 .design h2 { font-size: var(--d-t-md); margin-top: var(--d-s-5); }
@@ -13,11 +13,12 @@
 .d-head nav a, .d-head nav button { font: inherit; color: var(--d-text); padding: var(--d-s-1) var(--d-s-3); border: 0; border-radius: var(--d-r-lg); background: var(--d-surface); text-decoration: none; font-size: var(--d-t-sm); cursor: pointer; }
 .d-head nav button.on { background: var(--d-accent); color: var(--d-on-accent); }
 .d-head nav .d-themes { margin-left: auto; display: flex; gap: var(--d-s-1); }
-.d-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--d-s-5) * 8), 1fr)); gap: var(--d-s-3); margin-top: var(--d-s-3); }
+.d-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--d-column), 100%), 1fr)); gap: var(--d-s-3); margin-top: var(--d-s-3); }
 .d-item { background: var(--d-surface); border-radius: var(--d-r-lg); padding: var(--d-s-3); display: flex; flex-direction: column; gap: var(--d-s-3); min-width: 0; }
 .d-item.wide { grid-column: 1 / -1; }
-.d-specimen { background: var(--d-bg); border-radius: var(--d-r-md); padding: var(--d-s-3); display: flex; flex-wrap: wrap; gap: var(--d-s-3); align-items: center; min-width: 0; }
-.d-token { display: flex; flex-wrap: wrap; align-items: center; gap: var(--d-s-2); font-size: var(--d-t-sm); min-width: calc(var(--d-s-5) * 4); }
+/* a specimen is the box of what it holds: a fixed overlay (a scrim, a toast, a sheet) stays inside it */
+.d-specimen { background: var(--d-bg); border-radius: var(--d-r-md); padding: var(--d-s-3); display: flex; flex-wrap: wrap; gap: var(--d-s-3); align-items: center; min-width: 0; position: relative; transform: translateZ(0); }
+.d-token { display: flex; flex-wrap: wrap; align-items: center; gap: var(--d-s-2); font-size: var(--d-t-sm); min-width: var(--d-token); }
 .d-token code { white-space: nowrap; }
 .d-token .d-value { color: var(--d-muted); white-space: nowrap; }
 .d-type { color: var(--d-text); line-height: var(--d-leading-tight); }
@@ -25,25 +26,26 @@
 .d-bar { height: var(--d-s-2); background: var(--d-accent); border-radius: var(--d-r-sm); }
 .d-shape { width: var(--d-s-5); height: var(--d-s-5); background: transparent; border: 2px solid var(--d-muted); }
 /* every icon by name: the icon, then its name under it */
-.d-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--d-s-5) * 2), 1fr)); gap: var(--d-s-2); width: 100%; }
+.d-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--d-icon), 1fr)); gap: var(--d-s-2); width: 100%; }
 .d-icons figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: var(--d-s-1); padding: var(--d-s-2) var(--d-s-1); border-radius: var(--d-r-md); }
 .d-icons figure:hover { background: var(--d-surface); }
-.d-icons figcaption { font-size: var(--d-t-sm); color: var(--d-muted); text-align: center; overflow-wrap: anywhere; }
+.d-icons figcaption { font-size: var(--d-t-sm); color: var(--d-muted); text-align: center; overflow-wrap: break-word; max-width: 100%; }
 /* a stage is what a specimen sits on: room for a menu or popover to open into, or the window it lives in */
-.d-stage { position: relative; width: 100%; min-height: calc(var(--d-s-5) * 8); display: flex; align-items: flex-start; gap: var(--d-s-3); }
+.d-stage { position: relative; width: 100%; min-height: var(--d-stage); display: flex; align-items: flex-start; gap: var(--d-s-3); }
 .d-stage.end { justify-content: flex-end; }
 .d-stage.center { justify-content: center; }
 .d-stage.col { flex-direction: column; align-items: stretch; min-height: 0; }
-.d-stage.tall { min-height: calc(var(--d-s-5) * 12); }
+.d-stage.tall { min-height: calc(var(--d-stage) * 1.5); }
 /* a state of a specimen (hover, disabled, empty, error) with its name under it */
 .d-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--d-s-1); }
 .d-state > small { color: var(--d-muted); font-size: var(--d-t-sm); }
+.d-state.full { width: 100%; align-items: stretch; }
 /* a template: the page's regions as boxes, sized as the page sizes them */
-.d-template { display: grid; gap: var(--d-s-2); width: 100%; min-height: calc(var(--d-s-5) * 5); }
+.d-template { display: grid; gap: var(--d-s-2); width: 100%; min-height: var(--d-template); }
 .d-template > * { display: flex; align-items: center; justify-content: center; padding: var(--d-s-2); border-radius: var(--d-r-sm); background: var(--d-surface); color: var(--d-muted); font-size: var(--d-t-sm); font-style: normal; text-align: center; }
 /* a page, live, at half size; a phone's page at its own width */
 .d-page { width: 100%; overflow: hidden; border-radius: var(--d-r-md); }
-.d-page iframe { width: 200%; height: calc(var(--d-s-5) * 20); border: 0; transform: scale(0.5); transform-origin: 0 0; margin-bottom: calc(var(--d-s-5) * -10); background: var(--d-bg); }
+.d-page iframe { width: 200%; height: calc(var(--d-page) * 2); border: 0; transform: scale(0.5); transform-origin: 0 0; margin-bottom: calc(var(--d-page) * -1); background: var(--d-bg); }
 .d-page.phone { width: auto; }
 .d-page.phone iframe { width: 390px; height: 844px; transform: none; margin: 0; }
 .d-toast { position: fixed; left: 50%; bottom: var(--d-s-4); transform: translateX(-50%); background: var(--d-text); color: var(--d-bg); padding: var(--d-s-2) var(--d-s-3); border-radius: var(--d-r-lg); font-size: var(--d-t-sm); z-index: 1000; }
@@ -55,7 +57,7 @@
 .d-note b { margin-right: var(--d-s-1); }
 .d-note.claude { color: var(--d-muted); }
 .d-note-pics { display: flex; gap: var(--d-s-2); margin-top: var(--d-s-1); }
-.d-note-pics img { height: calc(var(--d-s-5) + var(--d-s-4)); border-radius: var(--d-r-sm); cursor: zoom-in; }
+.d-note-pics img { height: var(--d-pic); border-radius: var(--d-r-sm); cursor: zoom-in; }
 .d-line { font: inherit; color: var(--d-text); background: var(--d-bg); border: 0; border-radius: var(--d-r-lg); padding: var(--d-s-2) var(--d-s-3); outline: 1px solid transparent; }
 .d-line:focus-visible, .d-line.dropping { outline-color: var(--d-accent); }
 .d-offline { color: var(--d-muted); font-size: var(--d-t-sm); display: flex; gap: var(--d-s-2); align-items: center; }

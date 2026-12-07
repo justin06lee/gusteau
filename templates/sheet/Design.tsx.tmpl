@@ -10,7 +10,7 @@ __USE_CLIENT__// The design sheet (/design), written by `gusteau sheet init`: ev
 // note on each. A piece that draws nothing of its own is named on a skip line, with why:
 //   gusteau-sheet-skip: Providers, Telemetry — they draw nothing
 // When the UI changes, change this sheet in the same commit.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 __APP_CSS__import "./fonts.css"; // the tokens' fonts, so the sheet's frame draws in them
 import "./sheet.css";
 
@@ -160,8 +160,8 @@ export function Item({ id, title, note, wide = false, children }: { id: string; 
   );
 }
 
-/** A specimen in one of its states (hover, disabled, empty, loading, error), with the state's name under it. */
-export const State = ({ name, children }: { name: string; children: ReactNode }) => <div className="d-state">{children}<small>{name}</small></div>;
+/** A specimen in one of its states (hover, disabled, empty, loading, error), with the state's name under it. `full` for a piece as wide as its row. */
+export const State = ({ name, full = false, children }: { name: string; full?: boolean; children: ReactNode }) => <div className={`d-state ${full ? "full" : ""}`}>{children}<small>{name}</small></div>;
 
 /** What a menu, popover or dialog sits on, with room to open into. `end` puts it at the right, as a top bar does. */
 export const Stage = ({ children, className = "", style }: { children: ReactNode; className?: string; style?: CSSProperties }) => <div className={`d-stage ${className}`} style={style}>{children}</div>;
@@ -212,7 +212,8 @@ function rootVars(): string[] {
   const names = new Set<string>();
   const visit = (rules: CSSRuleList) => {
     for (const r of [...rules]) {
-      if (r instanceof CSSStyleRule && /(^|,)\s*(:root|html)\b/.test(r.selectorText)) for (const p of [...r.style]) if (p.startsWith("--") && !p.startsWith("--d-")) names.add(p);
+      // the sheet's own frame (--d-*) and Tailwind's plumbing (--tw-*) aren't the app's tokens
+      if (r instanceof CSSStyleRule && /(^|,)\s*(:root|html|:host)\b/.test(r.selectorText)) for (const p of [...r.style]) if (p.startsWith("--") && !/^--(d|tw)-/.test(p)) names.add(p);
       if ("cssRules" in r && !(r instanceof CSSStyleRule)) visit((r as CSSGroupingRule).cssRules); // @media, @layer, @supports
     }
   };
@@ -234,13 +235,15 @@ const THEMES: Record<string, () => void> = {};
 
 /** The token level, grouped by what each value is, drawn from the stylesheet itself. Write a note on each. */
 function Tokens({ theme }: { theme: string }) {
-  const [vars, setVars] = useState<string[]>([]);
-  useEffect(() => setVars(rootVars()), [theme]);
+  // read as the page stands, again for each theme (the theme is applied before this draws)
+  const vars = useMemo(() => (void theme, rootVars()), [theme]);
   const taken = new Set<string>();
   const group = (test: (name: string, v: string) => boolean) => vars.filter((n) => !taken.has(n) && test(n, value(n))).map((n) => (taken.add(n), n));
   const color = group((_, v) => isColor(v));
   const type = group((n) => /font-?size|^--(fs|t|type|text)-/.test(n));
-  const space = group((n) => /space|gap|inset|pad|^--s-\d/.test(n));
+  const space = group((n) => /space|spacing|gap|inset|pad|^--s-\d/.test(n));
+  // Tailwind v4 keeps one spacing unit (--spacing) and multiplies it: show the steps the classes make
+  const unit = space.includes("--spacing") ? [1, 2, 3, 4, 6, 8, 12, 16] : [];
   const shape = group((n) => /radius|corner|^--r-/.test(n));
   const motion = group((n, v) => /duration|ease|easing|motion|transition|delay/.test(n) || /^\d+m?s$/.test(v));
   const rest = group(() => true);
@@ -248,7 +251,10 @@ function Tokens({ theme }: { theme: string }) {
     <Level id="tokens">
       <Item id="tokens-color" title="Color" wide note="What each color is for: the ground, the surfaces on it, the text and its quieter tones, the accent and what it marks.">{color.map((t) => <Token key={t} name={t}><i className="d-swatch" style={{ background: `var(${t})` }} /></Token>)}</Item>
       <Item id="tokens-type" title="Type" wide note="Each size and where it is used: body, labels, headings.">{type.map((t) => <Token key={t} name={t}><span className="d-type" style={{ fontSize: `var(${t})` }}>The quick brown fox</span></Token>)}</Item>
-      <Item id="tokens-space" title="Space" note="The rhythm: what goes within a thing, between related things, inside a panel, between regions.">{space.map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}</Item>
+      <Item id="tokens-space" title="Space" note="The rhythm: what goes within a thing, between related things, inside a panel, between regions.">
+        {space.filter((t) => !unit.length || t !== "--spacing").map((t) => <Token key={t} name={t}><i className="d-bar" style={{ width: `var(${t})` }} /></Token>)}
+        {unit.map((n) => <div className="d-token" key={n}><i className="d-bar" style={{ width: `calc(var(--spacing) * ${n})` }} /><code>{`p-${n}, gap-${n}`}</code><span className="d-value">{`--spacing × ${n}`}</span></div>)}
+      </Item>
       <Item id="tokens-shape" title="Shape" note="Which corner goes on what: controls, fields, cards, popovers.">{shape.map((t) => <Token key={t} name={t}><i className="d-shape" style={{ borderRadius: `var(${t})` }} /></Token>)}</Item>
       <Item id="tokens-motion" title="Motion" note="How things move: what fades, how long, which easing.">{motion.map((t) => <Token key={t} name={t} />)}</Item>
       {rest.length > 0 && <Item id="tokens-other" title="Faces, sizes and the rest" wide note="Font families, control heights, shadows, layers.">{rest.map((t) => <Token key={t} name={t} />)}</Item>}
@@ -262,18 +268,68 @@ function Tokens({ theme }: { theme: string }) {
 
 // ── the sheet ────────────────────────────────────────────────────────────────
 
-// The sheet draws in the browser only: it reads the page's stylesheets and this browser's drafts. (A server
-// render, as Next does, gets nothing and the browser fills it in.)
-export function Design() {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return mounted ? <Sheet /> : null;
+// What the app does to bring something into view, or over everything, stays inside the sheet's boxes: a focus
+// doesn't scroll the sheet, scrollIntoView scrolls only the list it is in, and a modal <dialog> on a stage opens
+// in place instead of over the whole sheet. (A fixed overlay stays in its specimen: .d-specimen is its box.)
+let guarded = false;
+function guard() {
+  if (guarded) return;
+  guarded = true;
+  const focus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (options?: FocusOptions) { focus.call(this, { ...options, preventScroll: true }); };
+  Element.prototype.scrollIntoView = function (arg?: boolean | ScrollIntoViewOptions) {
+    const center = typeof arg === "object" && arg.block === "center";
+    for (let box = this.parentElement; box && box !== document.body; box = box.parentElement) {
+      const o = getComputedStyle(box).overflowY;
+      if ((o !== "auto" && o !== "scroll") || box.scrollHeight <= box.clientHeight) continue;
+      const r = this.getBoundingClientRect(), b = box.getBoundingClientRect();
+      if (center) box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+      else if (r.top < b.top) box.scrollTop -= b.top - r.top;
+      else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+      return;
+    }
+  };
+  const modal = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    if (!this.closest(".d-specimen")) return modal.call(this);
+    this.show();
+    Object.assign(this.style, { position: "absolute", inset: "0", margin: "auto" });
+  };
+  // what autofocus, or a page framed below, does to the sheet's scroll without the reader asking is undone
+  let y = window.scrollY, asked = 0;
+  const ask = () => (asked = Date.now());
+  for (const e of ["wheel", "touchmove", "keydown", "pointerdown"]) window.addEventListener(e, ask, { passive: true, capture: true });
+  window.addEventListener("scroll", () => (Date.now() - asked < 1000 ? (y = window.scrollY) : window.scrollTo(0, y)), { passive: true });
 }
 
-function Sheet() {
+// The sheet draws in the browser only: it reads the page's stylesheets and this browser's drafts. A server
+// render (Next's) draws nothing, and the browser fills it in.
+const noop = () => () => {};
+const useInBrowser = () => useSyncExternalStore(noop, () => true, () => false);
+
+/**
+ * The sheet. `server` takes what only the server can draw (a Next server component), drawn by the route and
+ * handed in by name: `<Design server={{ planGrid: <PlanGrid plans={plans} /> }} />`, then `server.planGrid`.
+ */
+export function Design({ server = {} }: { server?: Record<string, ReactNode> }) {
+  return useInBrowser() ? <DesignSheetPage server={server} /> : null;
+}
+
+/** The theme the sheet opened in, applied before anything reads the tokens. */
+function firstTheme(names: string[]): string {
+  const t = localStorage.getItem("design.theme");
+  const theme = t && THEMES[t] ? t : names[0] ?? "";
+  THEMES[theme]?.();
+  return theme;
+}
+
+function DesignSheetPage({ server }: { server: Record<string, ReactNode> }) {
+  void server; // use it in the levels below: {server.planGrid}
   const [, setN] = useState(0);
   const names = Object.keys(THEMES);
-  const [theme, setTheme] = useState(() => localStorage.getItem("design.theme") ?? names[0] ?? "");
+  // the guards go in before anything on the sheet mounts: a dialog may open as it does
+  const [theme, setTheme] = useState(() => (guard(), firstTheme(names)));
+  const pick = (t: string) => (THEMES[t]?.(), localStorage.setItem("design.theme", t), setTheme(t));
   useEffect(() => {
     void load();
     const t = setInterval(() => document.visibilityState === "visible" && load(), 5_000);
@@ -281,11 +337,6 @@ function Sheet() {
     listeners.add(l);
     return () => (clearInterval(t), void listeners.delete(l));
   }, []);
-  useEffect(() => {
-    if (!THEMES[theme]) return;
-    THEMES[theme]!();
-    localStorage.setItem("design.theme", theme);
-  }, [theme]);
   return (
     <div className="design">
       <header className="d-head">
@@ -293,7 +344,7 @@ function Sheet() {
         <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet with sample data. Give each a verdict or a note; Claude answers in the same thread.</p>
         <nav>
           {Object.entries(LEVELS).map(([id, [title]]) => <a key={id} href={`#${id}`}>{title}</a>)}
-          {names.length > 1 && <span className="d-themes">{names.map((t) => <button key={t} className={t === theme ? "on" : ""} onClick={() => setTheme(t)}>{t}</button>)}</span>}
+          {names.length > 1 && <span className="d-themes">{names.map((t) => <button key={t} className={t === theme ? "on" : ""} onClick={() => pick(t)}>{t}</button>)}</span>}
         </nav>
         {!online && <p className="d-offline">No review endpoint: notes are kept in this browser. <button className="d-copy" onClick={() => navigator.clipboard.writeText(asMarkdown())}>Copy review</button></p>}
       </header>
