@@ -8,7 +8,7 @@ import { taste } from "./core/taste";
 import { loadTokens } from "./core/tokens";
 import { initProject } from "./core/init";
 import { KINDS } from "./core/kind";
-import { demote, isActive, loadPrefs, observe, promote } from "./core/prefs";
+import { demote, isActive, loadPrefs, observe, promote, replacePref } from "./core/prefs";
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, STACKS } from "./core/sheet";
 import { addPlatform } from "./core/platform";
@@ -44,7 +44,7 @@ export function server(): McpServer {
   s.registerTool("ref_save", { description: "Save a reference sheet written from the template.", inputSchema: { name: z.string(), sheet: z.string() } },
     async (a) => text(`saved ${saveRef(a.name, a.sheet)}`));
   s.registerTool("learn", {
-    description: "Record the user's taste from what they said, as evidence: `says` in their words, with the sheet `item` and their `quote`. Or add to a kept pref (`supports`), record them going against one (`against`), or a change of mind (`replaces`). Returns similar prefs (add to one with `supports` instead of duplicating) and anything that became, or stopped being, global taste.",
+    description: "Record the user's taste from what they said, as evidence: `says` in their words, with the sheet `item` and their `quote`. Or add to a kept pref (`supports`), record them going against one (`against`), or a change of mind (`replaces`: always pass it when the user goes back on a pref already kept, or the old one stays in the brief). Returns similar prefs (add to one with `supports` instead of duplicating), `conflicts` (active prefs this may contradict: if the user changed their mind, `replace` them) and anything that became, or stopped being, global taste.",
     inputSchema: {
       root, platform, says: z.string().optional(), why: z.string().optional(), instead: z.string().optional(),
       topic: z.string().optional().describe("area.idea, shared across projects: buttons.ghost, motion.no-snap"),
@@ -56,6 +56,8 @@ export function server(): McpServer {
     try { return text(JSON.stringify(observe({ ...o, source: o.item || o.quote ? "review" : "manual" }, resolveRoot(r ?? process.cwd(), pl)), null, 2)); }
     catch (e) { return text((e as Error).message); }
   });
+  s.registerTool("replace", { description: "A change of mind recorded after the fact: the kept pref `old` is replaced by the newer kept pref `next` and leaves the brief. Use it when `learn` was run without `replaces` and left a contradicted pref active.", inputSchema: { root, platform, old: z.string(), next: z.string() } },
+    async (a) => { try { return text(JSON.stringify(replacePref(a.old, a.next, at(a)), null, 2)); } catch (e) { return text((e as Error).message); } });
   s.registerTool("prefs", { description: "The taste kept for this project and globally, with strength and evidence.", inputSchema: { root, platform, all: z.boolean().optional().describe("Include superseded and demoted ones") } },
     async (a) => text(JSON.stringify((["global", "project"] as const).flatMap((sc) => loadPrefs(sc, at(a)).filter((p) => a.all || isActive(p))), null, 2)));
   s.registerTool("demote", { description: "Take a pref out of the user's global taste (undo a promotion); projects keep their own.", inputSchema: { id: z.string() } },

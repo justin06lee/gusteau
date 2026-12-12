@@ -17,7 +17,7 @@ one note at a time, not in a batch afterwards.
 | "it flashes see-through, then pops in at the end" | A bug | Fix it. If it reveals taste ("things animate as one, never snap"), record that taste. |
 | "nah take the ring of text off", after you tried it | Something tried and turned down | `gusteau reject --tried "A ring of text around the logo" --said "K i don't like it" --instead "The mark alone"` |
 | "undo that, undo", "my idea made it worse" | A change of mind about an attempt | Revert. If a pref led to that attempt, `--against <id>`. |
-| "make it 14" then later "15 actually" | A refinement | A value, not taste. If it was recorded as a pref, `--says "…" --replaces <id>`. |
+| "make it 14" then later "15 actually" | A refinement | A value, not taste. If it was recorded as a pref, `--says "…" --replaces <id>`. Whenever the user reverses a kept pref, `--replaces` is how the old one leaves the brief; `gusteau replace <old> <new>` fixes one `learn` left behind. |
 | "ooh nice!!!!", "love this banner", "looks great" | Praise (`[praise]`) | Nothing to record. It confirms the prefs you `--applied` on your last reply, and gusteau records that itself. |
 | "l", "wai", half a sentence | A fragment (`[fragment]`), or a sentence finished in the next note | Read it together with the next note, or skip it. |
 | "looks great! maybe a touch taller though" | Praise with a fix | Do the fix. The praise still confirms what you applied. |

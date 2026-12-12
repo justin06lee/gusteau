@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Changes of mind no longer leave the old pref in the brief:** `learn` lists active prefs it may contradict (`may conflict`) and says to use `--replaces`; `gusteau replace <old> <newer>` (and the `replace` MCP tool) retires one after the fact; the skill, tool descriptions and brief say to pass `--replaces`.
+
 ## 0.6.0
 
 What building whole sheets for a real product (a Next site, a Vite desktop app, a SwiftUI iPhone app) turned up:

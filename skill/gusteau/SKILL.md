@@ -228,7 +228,11 @@ back, `myc restore <slug>`. Notes are marked `[praise]` (thanks, nothing to do) 
      `learn` prints similar prefs already kept. When one says the same thing,
      add evidence to it with `--supports <id>` instead of making a new one.
    - **Changes of mind.** Going the other way on a kept pref is
-     `--against <id>`. Replacing one is `--says "…" --replaces <id>`. Something
+     `--against <id>`. Replacing one is `--says "…" --replaces <id>`: **always**
+     pass it when the new taste contradicts one already kept (green → muted, a
+     0.14s fade → 0.22s), or the old one stays in the brief and the agent reads
+     two orders. Look in `gusteau prefs` first. If `learn` prints `may conflict`
+     and it is a change of mind, run `gusteau replace <old id> <new id>`. Something
      tried and turned down ("nah, take the ring of text off") is
      `gusteau reject --tried "…" --said "<their words>" --instead "…"`.
    - **Taste said for everything** ("in general", "every project", "from now

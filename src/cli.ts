@@ -7,7 +7,7 @@ import { check, type Report } from "./core/check";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection } from "./core/rejections";
-import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, support, type Pref, type Scope, type Strength } from "./core/prefs";
+import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
 import { FORMS, platformOf, platformRoots, resolveRoot, reviewPath, type Form } from "./core/project";
 import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
@@ -38,6 +38,7 @@ const USAGE = `gusteau: a taste layer for agents
                 [--why ..] [--instead ..] [--scope platform|project|global] [--strength hard|strong|lean] [--tags a,b] [--replaces <id>]
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
+  gusteau replace <old id> <newer id>   retire a kept pref the user changed their mind about, for one already kept (the fix for a missed --replaces)
   gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|global]
   gusteau prefs [--scope project|global] [--all]
   gusteau candidates | promote <id or text> | demote <id>
@@ -166,6 +167,7 @@ switch (cmd) {
       if (o.json) { console.log(JSON.stringify(l, null, 2)); break; }
       console.log(prefLine(l.pref));
       if (l.superseded) console.log(`  ${l.superseded.status === "superseded" ? "replaces" : "goes against"} ${l.superseded.id} "${l.superseded.says}"`);
+      for (const p of l.conflicts) console.log(`  may conflict: ${prefLine(p)}  (a change of mind? gusteau replace ${p.id} ${l.pref.id}; --replaces ${p.id} next time)`);
       for (const p of l.similar) console.log(`  similar: ${prefLine(p)}  (add to it with --supports ${p.id})`);
       for (const p of l.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
       for (const p of l.promoted) console.log(`now global taste: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
@@ -183,6 +185,14 @@ switch (cmd) {
   case "prefs": {
     for (const scope of (o.scope ? [o.scope] : ["global", "project"]) as Scope[])
       for (const p of loadPrefs(scope, root).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
+    break;
+  }
+  case "replace": {
+    if (args.length !== 2) fail("replace <old id> <newer id>");
+    try {
+      const r = replacePref(args[0]!, args[1]!, root);
+      console.log(r.old.status === "superseded" ? `replaced ${r.old.id} "${r.old.says}" with ${r.next.id} "${r.next.says}"` : `${r.next.id} is an exception to ${r.old.id} here; ${r.old.id} stays for the projects that hold it`);
+    } catch (e) { fail((e as Error).message); }
     break;
   }
   case "candidates":

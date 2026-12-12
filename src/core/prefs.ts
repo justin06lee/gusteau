@@ -104,7 +104,7 @@ export type Observation = {
   scope?: Scope; strength?: Strength; source?: Pref["source"];
   supports?: string; against?: string; replaces?: string;
 };
-export type Learned = { pref: Pref; similar: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] };
+export type Learned = { pref: Pref; similar: Pref[]; conflicts: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
@@ -139,6 +139,37 @@ export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string }, 
   return scopesOf(root).flatMap((sc) => loadPrefs(sc, root))
     .filter((x) => isActive(x) && x.id !== p.id && ((p.topic && x.topic === p.topic) || overlap(x.says, p.says) >= 0.5))
     .slice(0, 5);
+}
+
+/**
+ * Active prefs in the same scope a new one likely contradicts: the same topic, or the same subject (two or more
+ * content words in common, a fifth of the shorter one's). Those are the ones a change of mind should have named with `replaces`.
+ */
+export function conflictingPrefs(p: Pick<Pref, "says" | "topic" | "scope"> & { id?: string }, root?: string): Pref[] {
+  const stems = (s: string) => new Set([...words(s)].map((w) => w.replace(/s$/, "")));
+  const mine = stems(p.says);
+  const shared = (x: Pref) => [...stems(x.says)].filter((w) => mine.has(w)).length;
+  return loadPrefs(p.scope, root).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id
+    && ((p.topic && x.topic === p.topic) || (shared(x) >= 2 && shared(x) / Math.max(1, Math.min(stems(x.says).size, mine.size)) >= 0.2)))
+    .sort((x, y) => shared(y) - shared(x))
+    .slice(0, 5);
+}
+
+/**
+ * A change of mind recorded after the fact: `old` is replaced by the newer pref `next`, both already kept.
+ * Like `replaces` in `observe`: wider taste that a narrower pref goes against becomes an exception, not retired.
+ */
+export function replacePref(oldId: string, nextId: string, root = process.cwd()): { old: Pref; next: Pref } {
+  if (oldId === nextId) throw new Error("a pref can't replace itself");
+  const next = find(nextId, root)?.pref;
+  if (!next) throw new Error(`no pref ${nextId}`);
+  const exception = WIDTH[find(oldId, root)?.pref.scope ?? "project"] > WIDTH[next.scope];
+  const old = update(oldId, root, (x) => {
+    if (exception) withEvidence(x, { project: projectName(root), platform: platformOf(root), at: today(), against: true, ...(next.evidence?.at(-1)?.quote ? { quote: next.evidence.at(-1)!.quote } : {}) });
+    else { x.status = "superseded"; x.replacedBy = nextId; }
+  });
+  if (exception) update(nextId, root, (x) => { x.overrides = oldId; });
+  return { old, next: find(nextId, root)!.pref };
 }
 
 /** Record what the user showed of their taste, as it comes in, and promote or demote what the evidence across projects now says. */
@@ -179,7 +210,9 @@ export function observe(o: Observation, root = process.cwd()): Learned {
     });
   }
   const shared = autoShare(root);
-  return { pref, similar: similarPrefs(pref, root), superseded, shared, ...autoPromote() };
+  // a new statement next to active ones it may contradict, with no `replaces` to say so: point it out
+  const conflicts = o.says && !o.replaces ? conflictingPrefs(pref, root) : [];
+  return { pref, similar: similarPrefs(pref, root), conflicts, superseded, shared, ...autoPromote() };
 }
 
 // ── project and global ────────────────────────────────────────────────────────

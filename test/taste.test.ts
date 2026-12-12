@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { compileBrief } from "../src/core/brief";
 import { check } from "../src/core/check";
 import { initProject } from "../src/core/init";
-import { autoPromote, demote, effectivePrefs, learnFromProject, loadPrefs, observe, promote } from "../src/core/prefs";
+import { autoPromote, demote, effectivePrefs, learnFromProject, loadPrefs, observe, promote, replacePref } from "../src/core/prefs";
 import { loadProject, saveProject } from "../src/core/project";
 import { inbox, localTime, noteKind, reply, type Review } from "../src/core/review";
 import { handleReview } from "../src/core/review-handler";
@@ -64,6 +64,33 @@ describe("taste learning", () => {
     expect(next.superseded).toMatchObject({ id: old.id, status: "superseded", replacedBy: next.pref.id });
     expect(effectivePrefs(a).project.map((p) => p.says)).toEqual(["The mark alone, no ring of text"]);
     expect(compileBrief(a)).not.toContain("Circular text");
+  });
+
+  test("learn points out active prefs a new one likely contradicts, unless it says what it replaces", () => {
+    const a = project("alpha");
+    const old = observe({ says: "Accept is green and reject is red, always", quote: "always" }, a).pref;
+    const next = observe({ says: "Accept and reject are uncoloured ghost marks; colour is for the diff itself" }, a);
+    expect(next.conflicts.map((c) => c.id)).toEqual([old.id]);
+    expect(observe({ says: "Tables have no zebra stripes" }, a).conflicts).toEqual([]);
+    const b = project("beta");
+    const o2 = observe({ says: "Every popup comes and goes with one plain quick fade (0.14s); none grows or drops open", topic: "motion.popup" }, b).pref;
+    expect(observe({ says: "Popups open unhurried and even, about 0.22s with no fast start; a quick front-loaded fade reads as too snappy" }, b).conflicts.map((c) => c.id)).toEqual([o2.id]);
+    const c = project("gamma");
+    const o3 = observe({ says: "Accept is green and reject is red, always" }, c).pref;
+    expect(observe({ says: "Accept and reject are muted", replaces: o3.id }, c).conflicts).toEqual([]);
+  });
+
+  test("replacePref retires a kept pref for a newer kept one after the fact", () => {
+    const a = project("alpha");
+    const old = observe({ says: "Accept is green and reject is red, always" }, a).pref;
+    const next = observe({ says: "Accept and reject are uncoloured ghost marks" }, a).pref;
+    expect(effectivePrefs(a).project).toHaveLength(2);
+    const r = replacePref(old.id, next.id, a);
+    expect(r.old).toMatchObject({ status: "superseded", replacedBy: next.id });
+    expect(effectivePrefs(a).project.map((p) => p.id)).toEqual([next.id]);
+    expect(() => replacePref(old.id, "nope", a)).toThrow("no pref nope");
+    expect(() => replacePref("nope", next.id, a)).toThrow("no pref nope");
+    expect(() => replacePref(next.id, next.id, a)).toThrow();
   });
 
   test("going against a pref in its own project retires it", () => {
