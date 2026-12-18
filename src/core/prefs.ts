@@ -1,12 +1,18 @@
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { appliesTo, loadKind, type Kind } from "./kind";
 import { knownProjects, platformOf, platformRoots, productRoot, projectName, register, reviewPath } from "./project";
 import { addRejection, type Rejection } from "./rejections";
-import { globalHome, projectDir, readJson, readText, readYaml, shortId, writeYaml } from "./store";
+import { globalHome, projectDir, readJson, readText, readYaml, shortId, slugify, writeYaml } from "./store";
+import { typeDir, typeOf } from "./types";
 
 export type Strength = "hard" | "strong" | "lean";
-/** Global taste is the user's everywhere; project taste is this product's, on every platform; platform taste is one platform's. */
-export type Scope = "global" | "project" | "platform";
+/**
+ * Global taste is the user's everywhere; type taste is theirs for everything of one type (every website, every
+ * harness); project taste is this product's, on every platform; platform taste is one platform's.
+ */
+export type Scope = "global" | "type" | "project" | "platform";
+export const SCOPES: Scope[] = ["platform", "project", "type", "global"];
 /** A pref the user changed their mind about is kept, out of the brief: superseded by a newer one, or demoted from global taste. */
 export type Status = "active" | "superseded" | "demoted";
 
@@ -23,25 +29,43 @@ export type Pref = {
   status?: Status; replacedBy?: string;
   /** The projects (or, for product taste, the platforms) whose agreement promoted it. */
   from?: string[];
+  /** For type taste: the type it is for. */
+  type?: string;
+  /** Where it is done right: files or sheet items to look at, as `project:path` or a path in this project. */
+  see?: string[];
 };
 
-/** Where a scope keeps its prefs. Outside a platform, platform taste is the project's. */
-const path = (scope: Scope, root?: string) =>
+/** Where a scope keeps its prefs. Outside a platform, platform taste is the project's. Type taste needs a type: the one named, else the folder's. */
+const path = (scope: Scope, root?: string, type?: string): string | null =>
   scope === "global" ? join(globalHome(), "prefs.yaml")
+  : scope === "type" ? ((type ??= typeOf(root)) ? join(typeDir(type!), "prefs.yaml") : null)
   : scope === "platform" && platformOf(root) ? join(projectDir(root), "prefs.yaml")
   : join(projectDir(productRoot(root)), "prefs.yaml");
 /** The scopes a folder has, narrowest first. */
-const scopesOf = (root?: string): Scope[] => (platformOf(root) ? ["platform", "project", "global"] : ["project", "global"]);
-const WIDTH: Record<Scope, number> = { platform: 0, project: 1, global: 2 };
-export const loadPrefs = (scope: Scope, root?: string) => readYaml<Pref[]>(path(scope, root), []);
-const savePrefs = (scope: Scope, prefs: Pref[], root?: string) => writeYaml(path(scope, root), prefs);
+const scopesOf = (root?: string): Scope[] => [...(platformOf(root) ? ["platform" as Scope] : []), "project", ...(typeOf(root) ? ["type" as Scope] : []), "global"];
+const WIDTH: Record<Scope, number> = { platform: 0, project: 1, type: 2, global: 3 };
+export function loadPrefs(scope: Scope, root?: string, type?: string): Pref[] {
+  const f = path(scope, root, type);
+  return f ? readYaml<Pref[]>(f, []) : [];
+}
+function savePrefs(scope: Scope, prefs: Pref[], root?: string, type?: string) {
+  const f = path(scope, root, type);
+  if (!f) throw new Error("type taste needs a type: say what this project is (gusteau type set <name>), or pass --type");
+  writeYaml(f, prefs);
+}
+/** Every type that has taste kept. */
+export const tastedTypes = (): string[] => {
+  const dir = join(globalHome(), "types");
+  return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort() : [];
+};
 
 /** Write a pref as given. `observe` is the learning path; this is the plain record. */
 export function addPref(p: Omit<Pref, "id"> & { id?: string }, root?: string): Pref {
-  const pref = { ...p, id: p.id ?? shortId("p", p.scope + p.says) } as Pref;
-  const all = loadPrefs(pref.scope, root).filter((x) => x.id !== pref.id);
-  savePrefs(pref.scope, [...all, pref], root);
-  if (pref.scope !== "global") register(root);
+  const pref = { ...p, id: p.id ?? shortId("p", p.scope + (p.type ?? "") + p.says) } as Pref;
+  if (pref.scope === "type") pref.type = slugify(pref.type ?? typeOf(root) ?? "");
+  const all = loadPrefs(pref.scope, root, pref.type).filter((x) => x.id !== pref.id);
+  savePrefs(pref.scope, [...all, pref], root, pref.type);
+  if (pref.scope === "project" || pref.scope === "platform") register(root);
   return pref;
 }
 
@@ -74,21 +98,24 @@ function withEvidence(p: Pref, e: Evidence) {
 }
 
 /**
- * Task > platform > project > global, except that a hard entry can only be overridden by another hard one.
+ * Task > platform > project > type > global, except that a hard entry can only be overridden by another hard one.
  * Inactive prefs, prefs for other kinds of project, and narrower prefs a wider one already says drop out.
  */
-export function effectivePrefs(root?: string, kind: Kind = loadKind(root)): { global: Pref[]; project: Pref[]; platform: Pref[] } {
+export function effectivePrefs(root?: string, kind: Kind = loadKind(root)): { global: Pref[]; type: Pref[]; project: Pref[]; platform: Pref[] } {
   const live = (scope: Scope) => loadPrefs(scope, root).filter(isActive).filter((p) => appliesTo(p, kind));
   const platform = platformOf(root) ? live("platform") : [];
   const project = live("project");
+  const type = live("type");
   const kept = (wider: Pref[], narrower: Pref[]) => wider.filter((w) => {
     const over = narrower.find((p) => p.overrides === w.id);
     return !over || (w.strength === "hard" && RANK[over.strength] < RANK.hard);
   });
-  const global = kept(live("global"), [...platform, ...project]);
+  const global = kept(live("global"), [...platform, ...project, ...type]);
+  const ofType = kept(type, [...platform, ...project]);
   const shared = kept(project, platform);
   const fresh = (own: Pref[], wider: Pref[]) => own.filter((p) => p.overrides || !wider.some((w) => same(w, p)));
-  return { global, project: fresh(shared, global), platform: fresh(platform, [...global, ...shared]) };
+  const t = fresh(ofType, global), pr = fresh(shared, [...global, ...t]);
+  return { global, type: t, project: pr, platform: fresh(platform, [...global, ...t, ...pr]) };
 }
 
 // ── learning ──────────────────────────────────────────────────────────────────
@@ -103,17 +130,29 @@ export type Observation = {
   quote?: string; item?: string; level?: string; verdict?: string;
   scope?: Scope; strength?: Strength; source?: Pref["source"];
   supports?: string; against?: string; replaces?: string;
+  /** For `scope: "type"`: the type, when it isn't this project's. */
+  type?: string;
+  /** When the user said it (YYYY-MM-DD), for taste read from old conversations; today when left out. */
+  at?: string;
+  /** Where it is done right: files or sheet items to look at. */
+  see?: string[];
 };
 export type Learned = { pref: Pref; similar: Pref[]; conflicts: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] };
 
 const today = () => new Date().toISOString().slice(0, 10);
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
 
-function find(id: string, root?: string) {
+function find(id: string, root?: string): { all: Pref[]; pref: Pref; scope: Scope; type?: string } | null {
   for (const scope of scopesOf(root)) {
     const all = loadPrefs(scope, root);
     const i = all.findIndex((p) => p.id === id);
-    if (i >= 0) return { all, pref: all[i]!, scope };
+    if (i >= 0) return { all, pref: all[i]!, scope, type: scope === "type" ? typeOf(root) : undefined };
+  }
+  // another type's taste, named by id from a project that isn't of that type
+  for (const type of tastedTypes()) {
+    const all = loadPrefs("type", root, type);
+    const i = all.findIndex((p) => p.id === id);
+    if (i >= 0) return { all, pref: all[i]!, scope: "type", type };
   }
   return null;
 }
@@ -123,7 +162,7 @@ function update(id: string, root: string | undefined, change: (p: Pref) => void)
   const hit = find(id, root);
   if (!hit) throw new Error(`no pref ${id}`);
   change(hit.pref);
-  savePrefs(hit.scope, hit.all, root);
+  savePrefs(hit.scope, hit.all, root, hit.type);
   return hit.pref;
 }
 
@@ -135,8 +174,8 @@ function overlap(a: string, b: string) {
 }
 
 /** Kept prefs that look like this one: the same topic, or most of the same words. */
-export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string }, root?: string): Pref[] {
-  return scopesOf(root).flatMap((sc) => loadPrefs(sc, root))
+export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string; type?: string }, root?: string): Pref[] {
+  return [...scopesOf(root).flatMap((sc) => loadPrefs(sc, root)), ...(p.type && p.type !== typeOf(root) ? loadPrefs("type", root, p.type) : [])]
     .filter((x) => isActive(x) && x.id !== p.id && ((p.topic && x.topic === p.topic) || overlap(x.says, p.says) >= 0.5))
     .slice(0, 5);
 }
@@ -145,11 +184,11 @@ export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string }, 
  * Active prefs in the same scope a new one likely contradicts: the same topic, or the same subject (two or more
  * content words in common, a fifth of the shorter one's). Those are the ones a change of mind should have named with `replaces`.
  */
-export function conflictingPrefs(p: Pick<Pref, "says" | "topic" | "scope"> & { id?: string }, root?: string): Pref[] {
+export function conflictingPrefs(p: Pick<Pref, "says" | "topic" | "scope"> & { id?: string; type?: string }, root?: string): Pref[] {
   const stems = (s: string) => new Set([...words(s)].map((w) => w.replace(/s$/, "")));
   const mine = stems(p.says);
   const shared = (x: Pref) => [...stems(x.says)].filter((w) => mine.has(w)).length;
-  return loadPrefs(p.scope, root).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id
+  return loadPrefs(p.scope, root, p.type).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id
     && ((p.topic && x.topic === p.topic) || (shared(x) >= 2 && shared(x) / Math.max(1, Math.min(stems(x.says).size, mine.size)) >= 0.2)))
     .sort((x, y) => shared(y) - shared(x))
     .slice(0, 5);
@@ -175,7 +214,7 @@ export function replacePref(oldId: string, nextId: string, root = process.cwd())
 /** Record what the user showed of their taste, as it comes in, and promote or demote what the evidence across projects now says. */
 export function observe(o: Observation, root = process.cwd()): Learned {
   register(root);
-  const ev: Evidence = defined({ project: projectName(root), platform: platformOf(root), item: o.item, level: o.level, quote: o.quote, verdict: o.verdict, at: today() });
+  const ev: Evidence = defined({ project: projectName(root), platform: platformOf(root), item: o.item, level: o.level, quote: o.quote, verdict: o.verdict, at: o.at ?? today() });
   let pref: Pref, superseded: Pref | undefined;
 
   if (!o.says) {
@@ -186,15 +225,18 @@ export function observe(o: Observation, root = process.cwd()): Learned {
       if (o.against && p.scope !== "global" && support(p) <= 0) p.status = "superseded";
     });
   } else {
-    const scope: Scope = o.scope ?? (GENERAL.test(`${o.quote ?? ""} ${o.says}`) ? "global" : platformOf(root) ? "platform" : "project");
+    const scope: Scope = o.scope ?? (o.type ? "type" : GENERAL.test(`${o.quote ?? ""} ${o.says}`) ? "global" : platformOf(root) ? "platform" : "project");
+    const type = scope === "type" ? slugify(o.type ?? typeOf(root) ?? "") : undefined;
+    if (scope === "type" && !type) throw new Error("type taste needs a type: say what this project is (gusteau type set <name>), or pass --type");
     const old = o.replaces ? find(o.replaces, root)?.pref : undefined;
-    const all = loadPrefs(scope, root);
+    const all = loadPrefs(scope, root, type);
     let p = all.find((x) => isActive(x) && x.id !== o.replaces && same(x, { topic: o.topic, says: o.says! }));
     if (p) {
       withEvidence(p, ev);
       p.why ??= o.why; p.instead ??= o.instead; p.topic ??= o.topic;
+      if (o.see?.length) p.see = [...new Set([...(p.see ?? []), ...o.see])];
     } else {
-      p = defined({ id: shortId("p", scope + o.says), says: o.says, why: o.why, instead: o.instead, scope, strength: "lean" as Strength, tags: o.tags, kinds: o.kinds, topic: o.topic, source: o.source ?? "review", evidence: [ev] }) as Pref;
+      p = defined({ id: shortId("p", scope + (type ?? "") + o.says), says: o.says, why: o.why, instead: o.instead, scope, type, strength: "lean" as Strength, tags: o.tags, kinds: o.kinds, topic: o.topic, source: o.source ?? "review", see: o.see?.length ? o.see : undefined, evidence: [ev] }) as Pref;
       restrength(p);
       all.splice(0, all.length, ...all.filter((x) => x.id !== p!.id), p);
     }
@@ -202,7 +244,7 @@ export function observe(o: Observation, root = process.cwd()): Learned {
     // wider taste this place goes against: an exception here, and evidence against it where it is kept
     const exception = !!old && WIDTH[old.scope] > WIDTH[scope];
     if (exception) p.overrides = old!.id;
-    savePrefs(scope, all, root);
+    savePrefs(scope, all, root, type);
     pref = p;
     if (old) superseded = update(old.id, root, (x) => {
       if (exception) withEvidence(x, { ...ev, against: true });
@@ -215,23 +257,27 @@ export function observe(o: Observation, root = process.cwd()): Learned {
   return { pref, similar: similarPrefs(pref, root), conflicts, superseded, shared, ...autoPromote() };
 }
 
-// ── project and global ────────────────────────────────────────────────────────
+// ── project, type and global ──────────────────────────────────────────────────
 
-type Group = { key: string; says: string; prefs: Pref[]; projects: string[]; against: string[] };
+/** Taste held in several places: who holds it (and what each is), and who turned it down. */
+type Group = { key: string; says: string; prefs: Pref[]; projects: string[]; types: (string | undefined)[]; against: string[] };
 
 /** A product's own taste: what it keeps for every platform, and each platform's. */
 const productPrefs = (root: string) => [loadPrefs("project", root), ...platformRoots(root).map((p) => loadPrefs("platform", p.root))].flat();
 
 /** Group prefs by what they are about, across places: who holds each, and who turned it down. */
-function grouped(places: { id: string; prefs: Pref[] }[]): Group[] {
+function grouped(places: { id: string; type?: string; prefs: Pref[] }[]): Group[] {
   const out = new Map<string, Group>();
   for (const place of places)
     for (const p of place.prefs) {
       if (p.overrides) continue;
       const key = keyOf(p);
-      const g = out.get(key) ?? { key, says: p.says, prefs: [], projects: [], against: [] };
-      if (isActive(p) && support(p) > 0) { g.prefs.push(p); if (!g.projects.includes(place.id)) g.projects.push(place.id); }
-      else if (!g.against.includes(place.id)) g.against.push(place.id);
+      const g = out.get(key) ?? { key, says: p.says, prefs: [], projects: [], types: [], against: [] };
+      if (isActive(p) && support(p) > 0) {
+        g.prefs.push(p);
+        if (!g.projects.includes(place.id)) g.projects.push(place.id);
+        if (!g.types.includes(place.type)) g.types.push(place.type);
+      } else if (!g.against.includes(place.id)) g.against.push(place.id);
       out.set(key, g);
     }
   // a place that refined a pref (superseded "text 13" with "text 12") still holds the topic
@@ -239,8 +285,20 @@ function grouped(places: { id: string; prefs: Pref[] }[]): Group[] {
   return [...out.values()];
 }
 
-/** Every known product's taste, grouped; a product's platforms count as the product. */
-const groups = () => grouped(knownProjects().map((k) => ({ id: k.root, prefs: productPrefs(k.root) })));
+/**
+ * Every known product's taste, grouped. A product's platforms count as the product; taste kept on a platform
+ * with a type of its own (a product's website beside its app) counts for that type.
+ */
+function groups(): Group[] {
+  const places = knownProjects().flatMap((k) => {
+    const of = typeOf(k.root);
+    return [
+      { id: k.root, type: of, prefs: loadPrefs("project", k.root) },
+      ...platformRoots(k.root).map((p) => ({ id: k.root, type: typeOf(p.root) ?? of, prefs: loadPrefs("platform", p.root) })),
+    ];
+  });
+  return grouped(places);
+}
 
 /**
  * Taste two or more of a product's platforms agree on, and none went against, becomes the product's, for every
@@ -254,7 +312,7 @@ export function autoShare(root = process.cwd()): Pref[] {
   const shared: Pref[] = [];
   for (const g of grouped(platforms.map((p) => ({ id: p.name, prefs: loadPrefs("platform", p.root) })))) {
     if (g.projects.length < 2 || g.against.length || own.some((x) => same(x, g.prefs[0]!))) continue;
-    const p = { ...fromGroup(g, (id) => id), id: shortId("p", "project" + g.prefs[0]!.says), scope: "project" as Scope };
+    const p = { ...fromGroup(g, "project", (id) => id), id: shortId("p", "project" + g.prefs[0]!.says) };
     own.push(p);
     shared.push(p);
   }
@@ -264,55 +322,94 @@ export function autoShare(root = process.cwd()): Pref[] {
 
 const nameOf = (root: string) => knownProjects().find((k) => k.root === root)?.name ?? root;
 
-function fromGroup(g: Group, name: (id: string) => string = nameOf): Pref {
+function fromGroup(g: Group, scope: Scope = "global", name: (id: string) => string = nameOf, type?: string): Pref {
   const best = g.prefs.reduce((a, b) => (support(b) > support(a) || (support(b) === support(a) && RANK[b.strength] > RANK[a.strength]) ? b : a));
   const p: Pref = defined({
     // the reason and alternative of the statement used, not another project's: they may not fit it
-    id: shortId("p", "global" + best.says), says: best.says, why: best.why, instead: best.instead,
-    scope: "global" as Scope, strength: g.prefs.reduce((s, x) => (RANK[x.strength] > RANK[s] ? x.strength : s), "lean" as Strength),
-    topic: best.topic, tags: best.tags, source: "promoted" as const, from: g.projects.map(name),
+    id: shortId("p", scope + (type ?? "") + best.says), says: best.says, why: best.why, instead: best.instead,
+    scope, type, strength: g.prefs.reduce((s, x) => (RANK[x.strength] > RANK[s] ? x.strength : s), "lean" as Strength),
+    topic: best.topic, tags: best.tags, see: best.see, source: "promoted" as const, from: g.projects.map(name),
     evidence: g.prefs.flatMap((x) => x.evidence?.length ? x.evidence : [{ project: "", at: "", quote: x.says }]),
   });
   restrength(p);
   return p;
 }
 
+/** Where taste two or more projects agree on belongs: with their type when they are all of one type, else with everything. */
+const homeOf = (g: Group): { scope: "type"; type: string } | { scope: "global" } =>
+  g.types.length === 1 && g.types[0] ? { scope: "type", type: g.types[0] } : { scope: "global" };
+
 /**
- * Taste two or more projects agree on, and none went against, becomes global; global taste that two or more
- * projects went against is demoted. A demoted pref stays down until `promote` brings it back.
+ * Taste two or more projects agree on, and none went against, moves up: to their type when they are all of one
+ * type (two harnesses agreeing says how harnesses look, not how everything looks), else to global. Taste two or
+ * more types hold is global. Global or type taste that two or more projects went against is demoted, and stays
+ * down until `promote` brings it back.
  */
 export function autoPromote(): { promoted: Pref[]; demoted: Pref[] } {
   const global = loadPrefs("global");
+  const byType = new Map<string, Pref[]>(tastedTypes().map((t) => [t, loadPrefs("type", undefined, t)]));
+  const touched = new Set<string>();
   const promoted: Pref[] = [], demoted: Pref[] = [];
+  let globalChanged = false;
+  const toGlobal = (g: Group, name?: (id: string) => string) => {
+    const p = fromGroup(g, "global", name);
+    global.push(p); promoted.push(p); globalChanged = true;
+  };
   for (const g of groups()) {
     if (g.projects.length < 2 || g.against.length || global.some((x) => same(x, g.prefs[0]!))) continue;
-    const p = fromGroup(g);
-    global.push(p);
-    promoted.push(p);
+    const home = homeOf(g);
+    if (home.scope === "global") { toGlobal(g); continue; }
+    const kept = byType.get(home.type) ?? [];
+    if (kept.some((x) => same(x, g.prefs[0]!))) continue;
+    const p = fromGroup(g, "type", nameOf, home.type);
+    byType.set(home.type, [...kept, p]); touched.add(home.type); promoted.push(p);
   }
+  // what two or more types hold is the user's everywhere
+  for (const g of grouped([...byType].map(([type, prefs]) => ({ id: type, type, prefs }))))
+    if (g.projects.length >= 2 && !g.against.length && !global.some((x) => same(x, g.prefs[0]!))) toGlobal(g, (t) => `every ${t}`);
   const known = knownProjects();
-  for (const g of global.filter(isActive)) {
-    const against = new Set(g.evidence?.filter((e) => e.against).map((e) => e.project));
-    for (const k of known) if (productPrefs(k.root).some((p) => isActive(p) && p.overrides === g.id)) against.add(k.name);
-    if (against.size >= 2) { g.status = "demoted"; demoted.push(g); }
-  }
-  if (promoted.length || demoted.length) savePrefs("global", global);
+  const settle = (list: Pref[]) => {
+    let changed = false;
+    for (const g of list.filter(isActive)) {
+      const against = new Set(g.evidence?.filter((e) => e.against).map((e) => e.project));
+      for (const k of known) if (productPrefs(k.root).some((p) => isActive(p) && p.overrides === g.id)) against.add(k.name);
+      if (against.size >= 2) { g.status = "demoted"; demoted.push(g); changed = true; }
+    }
+    return changed;
+  };
+  if (settle(global)) globalChanged = true;
+  for (const [type, prefs] of byType) if (settle(prefs)) touched.add(type);
+  if (globalChanged) savePrefs("global", global);
+  for (const type of touched) savePrefs("type", byType.get(type)!, undefined, type);
   return { promoted, demoted };
 }
 
-/** Taste held in two or more projects that isn't global: what a project went against, or what was demoted, holds it back. */
+/** Taste held in two or more projects that hasn't moved up: what a project went against, or what was demoted, holds it back. */
 export function globalCandidates(): { says: string; prefs: Pref[]; projects: string[] }[] {
   const global = loadPrefs("global").filter(isActive);
   return groups()
     .filter((g) => g.projects.length >= 2 && !global.some((x) => same(x, g.prefs[0]!)))
+    .filter((g) => { const h = homeOf(g); return h.scope === "global" || !loadPrefs("type", undefined, h.type).filter(isActive).some((x) => same(x, g.prefs[0]!)); })
     .map((g) => ({ says: g.says, prefs: g.prefs, projects: g.projects.map(nameOf) }));
 }
 
-/** Make taste global by hand: a candidate by id or words, or a demoted pref brought back. */
+/** Make taste global by hand: a candidate by id or words, a type's taste, or a demoted pref brought back. */
 export function promote(says: string): Pref | null {
   const global = loadPrefs("global");
-  const down = global.find((g) => !isActive(g) && (g.id === says || norm(g.says) === norm(says)));
+  const is = (g: Pref) => g.id === says || norm(g.says) === norm(says);
+  const down = global.find((g) => !isActive(g) && is(g));
   if (down) { down.status = "active"; down.evidence = down.evidence?.filter((e) => !e.against); savePrefs("global", global); return down; }
+  for (const type of tastedTypes()) {
+    const all = loadPrefs("type", undefined, type);
+    const t = all.find(is);
+    if (!t) continue;
+    // a demoted type pref comes back; an active one becomes the user's everywhere
+    if (!isActive(t)) { t.status = "active"; t.evidence = t.evidence?.filter((e) => !e.against); savePrefs("type", all, undefined, type); return t; }
+    const { type: _, ...rest } = t;
+    const p: Pref = { ...rest, id: shortId("p", "global" + t.says), scope: "global", source: "promoted", from: [`every ${type}`] };
+    savePrefs("global", [...global.filter((x) => !same(x, p)), p]);
+    return p;
+  }
   const g = groups().find((x) => x.projects.length >= 2 && (norm(x.says) === norm(says) || x.prefs.some((p) => p.id === says)));
   if (!g) return null;
   const p = fromGroup(g);
@@ -320,14 +417,18 @@ export function promote(says: string): Pref | null {
   return p;
 }
 
-/** Take a pref out of global taste; the projects keep theirs. */
+/** Take a pref out of global taste, or out of a type's; the projects keep theirs. */
 export function demote(id: string): Pref | null {
+  const is = (x: Pref) => x.id === id || norm(x.says) === norm(id);
   const global = loadPrefs("global");
-  const g = global.find((x) => x.id === id || norm(x.says) === norm(id));
-  if (!g) return null;
-  g.status = "demoted";
-  savePrefs("global", global);
-  return g;
+  const g = global.find(is);
+  if (g) { g.status = "demoted"; savePrefs("global", global); return g; }
+  for (const type of tastedTypes()) {
+    const all = loadPrefs("type", undefined, type);
+    const t = all.find(is);
+    if (t) { t.status = "demoted"; savePrefs("type", all, undefined, type); return t; }
+  }
+  return null;
 }
 
 // ── decisions ─────────────────────────────────────────────────────────────────

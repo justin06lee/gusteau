@@ -8,7 +8,12 @@ import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection } from "./core/rejections";
 import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
-import { FORMS, platformOf, platformRoots, resolveRoot, reviewPath, type Form } from "./core/project";
+import { existsSync as there } from "node:fs";
+import { resolve as abs, join as joined } from "node:path";
+import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, type Form } from "./core/project";
+import { keepLike, listProjects, PARTS, tasteOf, type Part } from "./core/like";
+import { lastMined, mine, sources } from "./core/mine";
+import { loadTypes, saveType, setType, typeOf } from "./core/types";
 import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
 import { initSheet, serveSheet, STACKS, type Stack } from "./core/sheet";
@@ -23,10 +28,19 @@ import { formatTaste, taste } from "./core/taste";
 
 const USAGE = `gusteau: a taste layer for agents
 
-  gusteau init "<what you're building>" [--name <name>] [--kind product|marketing|terminal] [--platforms web,desktop,mobile] [--force]
+  gusteau init "<what you're building>" [--name <name>] [--type <type>] [--like <project>] [--kind product|marketing|terminal]
+               [--platforms web,desktop,mobile] [--force]
+  gusteau types | type [set <name>] | type add <name> --is "<what it is>" [--kind ..] [--words a,b]
+                                     what this project is (a website, an app, a harness…): taste is kept per type
+  gusteau projects [--prune] | projects add <name> [--dir <folder>] [--type <type>]
+                                     every project gusteau keeps taste for, by name
+  gusteau like <project[:platform]> [--only tokens,prefs,rejections,decisions,where] [--keep | --drop]
+                                     another project's whole taste, by name; --keep puts it in this project's brief
+  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--out <dir>] [--json]
+                                     every prompt you wrote to a coding agent, by project, ready to read taste out of
   gusteau platform add <name> [--dir <folder>] [--form web|desktop|mobile] [--code <folders>] [--force] | platform list
   gusteau kind [product|marketing|terminal]
-  gusteau brief
+  gusteau brief [--like <project,..>]
   gusteau export [--format css|ts] [--out <file>]
   gusteau check [--root <dir>] [--tokens <file>] [--json] [--limit <n>]
   gusteau taste <file or url> [--width <px>] [--json]
@@ -35,12 +49,13 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau sheet audit [--json]       every component, page and icon in the code, and which the sheet doesn't show
   gusteau review [--json] | review show <item> | review reply <item> "<text>" [--applied <pref ids>]
   gusteau learn --says "<taste, in their words>" [--item <sheet item> --quote "<what they said>"] [--topic <topic>]
-                [--why ..] [--instead ..] [--scope platform|project|global] [--strength hard|strong|lean] [--tags a,b] [--replaces <id>]
+                [--why ..] [--instead ..] [--scope platform|project|type|global] [--type <type>] [--strength hard|strong|lean]
+                [--tags a,b] [--replaces <id>] [--at <YYYY-MM-DD>] [--see <file or project:file>,..]
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
   gusteau replace <old id> <newer id>   retire a kept pref the user changed their mind about, for one already kept (the fix for a missed --replaces)
-  gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|global]
-  gusteau prefs [--scope project|global] [--all]
+  gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|type|global] [--type <type>]
+  gusteau prefs [--scope project|type|global] [--type <type>] [--all]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
   gusteau primer <name>
@@ -49,6 +64,8 @@ const USAGE = `gusteau: a taste layer for agents
 
   --platform <name> works on one of a product's platforms (web, desktop, mobile…): its own tokens, sheet,
   and review. At a product with platforms, check and review go through each of them.
+  --project <name> works on a project by its name, from anywhere: taste for one gusteau isn't set up in yet
+  is kept in gusteau's home until it is.
 `;
 
 const { values: o, positionals } = parseArgs({
@@ -64,6 +81,9 @@ const { values: o, positionals } = parseArgs({
     topic: { type: "string" }, item: { type: "string" }, quote: { type: "string" }, supports: { type: "string" }, against: { type: "string" },
     replaces: { type: "string" }, verdict: { type: "string" }, applied: { type: "string" }, stack: { type: "string" }, dir: { type: "string" }, port: { type: "string" }, host: { type: "string" }, all: { type: "boolean" },
     platform: { type: "string" }, platforms: { type: "string" }, form: { type: "string" }, code: { type: "string" },
+    project: { type: "string" }, type: { type: "string" }, like: { type: "string" }, only: { type: "string" }, keep: { type: "boolean" }, drop: { type: "boolean" },
+    is: { type: "string" }, words: { type: "string" }, at: { type: "string" }, see: { type: "string" }, prune: { type: "boolean" },
+    new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -71,13 +91,17 @@ const [cmd, ...args] = positionals;
 const list = (s?: string) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : undefined);
 const fail = (msg: string): never => (console.error(msg), process.exit(2));
 let root = o.root ?? process.cwd();
-try { root = resolveRoot(root, o.platform); } catch (e) { fail((e as Error).message); }
+try {
+  // a project by name: one gusteau knows, or (when taste is being recorded) a profile made for it in gusteau's home
+  if (o.project && cmd !== "projects") root = findProject(o.project)?.root ?? (["learn", "reject", "type"].includes(cmd ?? "") ? projectByName(o.project) : fail(`no project "${o.project}": gusteau projects lists the ones known`));
+  root = resolveRoot(root, o.platform);
+} catch (e) { fail((e as Error).message); }
 /** A product with platforms and none chosen: each platform, by name. */
 const each = () => (!o.platform && !platformOf(root) ? platformRoots(root) : []);
 const kind = (s?: string) => (s && !KINDS.includes(s as Kind) ? fail(`kind is one of ${KINDS.join(", ")}`) : (s as Kind | undefined));
 
 const prefLine = (p: Pref) =>
-  `${p.id}  ${p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
+  `${p.id}  ${p.scope === "type" ? `type ${p.type}` : p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
 
 const platformLine = (p: ReturnType<typeof addPlatform>) =>
   `${p.kept ? "kept" : "made"} the ${p.name} platform (${p.form}) at ${relative(process.cwd(), p.root) || "."}: type ${p.tokens.type.scale.join(" ")}, space ${p.tokens.space.join(" ")}, targets ${p.tokens.target}`;
@@ -101,8 +125,10 @@ switch (cmd) {
   case "init": {
     const request = args.join(" ") || fail('say what you are building: gusteau init "<request>"');
     try {
-      const { dir, tokens, fonts, kind: k } = initProject(root, request, { name: o.name, force: o.force, kind: kind(o.kind) });
-      console.log(`wrote ${dir} for ${tokens.name} (${k})\nfonts ${tokens.font.heading} / ${tokens.font.body}: ${fonts}\naccent ${tokens.color.accent}`);
+      const { dir, tokens, fonts, kind: k, type: t, adopted } = initProject(root, request, { name: o.name, force: o.force, kind: kind(o.kind), type: o.type, like: o.like });
+      console.log(`wrote ${dir} for ${tokens.name} (${t ? `${t}, ` : ""}${k})\nfonts ${tokens.font.heading} / ${tokens.font.body}: ${fonts}\naccent ${tokens.color.accent}`);
+      if (!t) console.log(`no type yet: gusteau type set <${loadTypes().map((x) => x.name).join("|")}> says what it is, so that type's taste applies`);
+      if (adopted) console.log(`moved in ${adopted} prefs gusteau had kept for ${tokens.name} from before it was set up`);
       for (const name of list(o.platforms) ?? []) console.log(platformLine(addPlatform(root, name, { force: o.force })));
     } catch (e) { fail((e as Error).message); }
     break;
@@ -125,7 +151,63 @@ switch (cmd) {
     console.log(loadKind(root));
     break;
   }
-  case "brief": process.stdout.write(compileBrief(root)); break;
+  case "brief": process.stdout.write(compileBrief(root, { like: list(o.like) })); break;
+  case "types":
+    for (const t of loadTypes()) console.log(`${t.name.padEnd(12)} ${t.is}${t.kind && t.kind !== "product" ? `  (${t.kind})` : ""}`);
+    break;
+  case "type": {
+    const [sub, name] = args;
+    try {
+      if (sub === "add") {
+        const t = saveType({ name: name ?? fail('type add <name> --is "<what it is>"'), is: o.is as string, kind: kind(o.kind), words: list(o.words) });
+        console.log(`${t.name}: ${t.is}`);
+      } else if (sub === "set") console.log(`${setType(name ?? fail("type set <name>"), root).name}`);
+      else if (sub) fail('type | type set <name> | type add <name> --is "<what it is>"');
+      else console.log(typeOf(root) ?? `no type yet: gusteau type set <${loadTypes().map((x) => x.name).join("|")}>`);
+    } catch (e) { fail((e as Error).message); }
+    break;
+  }
+  case "projects": {
+    if (args[0] === "add") {
+      // make a project known by name: the folder itself when gusteau is set up there, else a profile in gusteau's home
+      const name = args[1] ?? fail("projects add <name> [--dir <its folder>] [--type <type>]");
+      try {
+        const dir = o.dir ? abs(o.dir) : undefined;
+        const at = dir && there(joined(dir, ".gusteau")) ? (register(dir), dir) : projectByName(name!, dir);
+        if (o.type) setType(o.type, at);
+        console.log(`${name}${typeOf(at) ? ` (${typeOf(at)})` : ""}: taste kept in ${at}`);
+      } catch (e) { fail((e as Error).message); }
+      break;
+    }
+    if (o.prune) for (const p of pruneProjects()) console.log(`forgot ${p.name} (${p.root})`);
+    const all = listProjects();
+    if (o.json) { console.log(JSON.stringify(all, null, 2)); break; }
+    for (const p of all.sort((a, b) => a.name.localeCompare(b.name)))
+      console.log(`${p.name.padEnd(22)} ${(p.type ?? "-").padEnd(10)} ${String(p.prefs).padStart(3)} prefs${p.platforms.length ? `  platforms: ${p.platforms.join(", ")}` : ""}${p.setUp ? "" : "  (not set up; taste kept in gusteau's home)"}  ${p.root}`);
+    break;
+  }
+  case "like": {
+    const ref = args[0] ?? fail("like <project[:platform]>: gusteau projects lists them");
+    const only = list(o.only) as Part[] | undefined;
+    if (only?.some((x) => !PARTS.includes(x))) fail(`--only takes ${PARTS.join(", ")}`);
+    try {
+      if (o.keep || o.drop) { const now = keepLike(ref, root, o.drop); console.log(now.length ? `this project draws on: ${now.join(", ")}` : "this project draws on no other"); break; }
+    } catch (e) { fail((e as Error).message); }
+    const t = tasteOf(ref, only);
+    if (t) process.stdout.write(t); else { console.log(`no project "${ref}": gusteau projects lists the ones known`); process.exit(1); }
+    break;
+  }
+  case "mine": {
+    const since = o.new ? lastMined() ?? undefined : o.since;
+    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined });
+    if (o.json) { console.log(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); break; }
+    if (!r.read) { console.log(`no prompts found${since ? ` since ${since}` : ""}: looked for ${sources().join(", ") || "Claude Code, Codex, Grok, OpenCode and Gemini CLI transcripts, and found none"}`); break; }
+    console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : " about look and feel"}`);
+    for (const f of r.files.slice(0, 40)) console.log(`  ${String(f.prompts).padStart(4)}  ${f.project.padEnd(24)} ~${Math.round(f.chars / 4000)}k tokens`);
+    if (r.files.length > 40) console.log(`  … ${r.files.length - 40} more projects`);
+    console.log(`wrote ${r.dir}: index.md, a file per project, prompts.jsonl\nnext: read each file and record the taste in it (the skill's references/mining.md says how)`);
+    break;
+  }
   case "export": {
     const format = (o.format ?? (o.out?.endsWith(".ts") ? "ts" : "css")) as Format;
     if (format !== "css" && format !== "ts") fail("--format is css or ts");
@@ -155,14 +237,16 @@ switch (cmd) {
   case "learn": {
     if (o["from-project"]) { const added = learnFromProject(root); console.log(`learned ${added.length} prefs and ${added.rejected.length} rejections from this project's decisions and rejected items; the review's notes are read with gusteau review`); break; }
     if (!o.says && !o.supports && !o.against) fail("learn needs --says, --supports <id>, --against <id> or --from-project");
-    if (o.scope && !["project", "global", "platform"].includes(o.scope)) fail("--scope is platform, project or global");
+    if (o.scope && !["project", "global", "platform", "type"].includes(o.scope)) fail("--scope is platform, project, type or global");
     if (o.scope === "platform" && !platformOf(root)) fail("--scope platform needs a platform: pass --platform <name>");
+    if (o.at && !/^\d{4}-\d{2}-\d{2}$/.test(o.at)) fail("--at is a day: YYYY-MM-DD");
     if (o.strength && !["hard", "strong", "lean"].includes(o.strength)) fail("--strength is hard, strong or lean");
     try {
       const l = observe({
         says: o.says, why: o.why, instead: o.instead, topic: o.topic, tags: list(o.tags), quote: o.quote, item: o.item, level: o.level, verdict: o.verdict,
         scope: o.scope as Scope | undefined, strength: (o.strength ?? (o.item || o.quote ? undefined : "strong")) as Strength | undefined,
         source: o.item || o.quote ? "review" : "manual", supports: o.supports, against: o.against, replaces: o.replaces,
+        type: o.type, at: o.at, see: list(o.see),
       }, root);
       if (o.json) { console.log(JSON.stringify(l, null, 2)); break; }
       console.log(prefLine(l.pref));
@@ -170,21 +254,23 @@ switch (cmd) {
       for (const p of l.conflicts) console.log(`  may conflict: ${prefLine(p)}  (a change of mind? gusteau replace ${p.id} ${l.pref.id}; --replaces ${p.id} next time)`);
       for (const p of l.similar) console.log(`  similar: ${prefLine(p)}  (add to it with --supports ${p.id})`);
       for (const p of l.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
-      for (const p of l.promoted) console.log(`now global taste: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
-      for (const p of l.demoted) console.log(`taken out of global taste: ${p.id} "${p.says}"; gusteau promote ${p.id} brings it back`);
+      for (const p of l.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
+      for (const p of l.demoted) console.log(`taken out of ${p.scope === "type" ? `${p.type} taste` : "global taste"}: ${p.id} "${p.says}"; gusteau promote ${p.id} brings it back`);
     } catch (e) { fail((e as Error).message); }
     break;
   }
   case "reject": {
     const tried = o.tried ?? fail('reject needs --tried "<what was tried>"');
-    if (o.scope && !["project", "global", "platform"].includes(o.scope)) fail("--scope is platform, project or global");
-    const r = addRejection({ tried, said: o.said, instead: o.instead, scope: (o.scope ?? (platformOf(root) ? "platform" : "project")) as "platform" | "project" | "global", source: "manual" }, root);
-    console.log(`${r.id} (${r.scope})`);
+    if (o.scope && !["project", "global", "platform", "type"].includes(o.scope)) fail("--scope is platform, project, type or global");
+    try {
+      const r = addRejection({ tried, said: o.said, instead: o.instead, scope: (o.scope ?? (o.type ? "type" : platformOf(root) ? "platform" : "project")) as "platform" | "project" | "type" | "global", type: o.type, when: o.at, source: "manual" }, root);
+      console.log(`${r.id} (${r.scope}${r.type ? ` ${r.type}` : ""})`);
+    } catch (e) { fail((e as Error).message); }
     break;
   }
   case "prefs": {
-    for (const scope of (o.scope ? [o.scope] : ["global", "project"]) as Scope[])
-      for (const p of loadPrefs(scope, root).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
+    for (const scope of (o.scope ? [o.scope] : ["global", "type", "project", ...(platformOf(root) ? ["platform"] : [])]) as Scope[])
+      for (const p of loadPrefs(scope, root, scope === "type" ? o.type : undefined).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
     break;
   }
   case "replace": {

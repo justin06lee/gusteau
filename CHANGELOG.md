@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- **Taste per type of thing you make.** Your own list of types (`gusteau types`; it starts as website, app, terminal; `type add` makes more). A project says what it is (`type set`, `init --type`, or read from the request), and a product's platforms can differ. Taste and rejections are kept per type (`--scope type`), and the brief has a **For every <type>** section.
+- **Promotion goes through the type.** Two projects of one type agreeing makes it that type's taste. Across types, or held by two types, it is global.
+- **Another project's taste, by name.** `gusteau like <project[:platform]>` prints everything about how that project looks and where its code is. `--keep` puts it in this project's brief, `brief --like` does it once, and `init --like` starts from its colors, fonts, corners and motion. `gusteau projects` lists what is known; `--project <name>` works on one from anywhere.
+- **Taste for a project gusteau isn't set up in** is kept in a profile in gusteau's home and moves in on `init`.
+- **`gusteau mine`** gathers every prompt you wrote to a coding agent (Claude Code, Codex, Grok, OpenCode, Gemini CLI, ruri), cleaned and grouped by project, for an agent to read your taste out of. `--new` reads only what was said since the last run. The skill's `references/mining.md` is the method.
+- `learn --at <day>` dates evidence read from old conversations. `learn --see <file>` points a pref at where it is done right, and the brief passes it on.
+- Briefs list taste strongest first. The registry skips temp folders and git worktrees.
+
 ## Unreleased
 
 - **Changes of mind no longer leave the old pref in the brief:** `learn` lists active prefs it may contradict (`may conflict`) and says to use `--replaces`; `gusteau replace <old> <newer>` (and the `replace` MCP tool) retires one after the fact; the skill, tool descriptions and brief say to pass `--replaces`.

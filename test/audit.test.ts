@@ -246,7 +246,7 @@ describe("sheet init for the app's stack", () => {
   });
 });
 
-describe("what caveira's sheets turned up", () => {
+describe("what building whole sheets turned up", () => {
   test("SwiftUI: generic views counted, private ones left to their parent, symbols handed over any way", () => {
     const root = tmp();
     initProject(root, "an iPhone app");

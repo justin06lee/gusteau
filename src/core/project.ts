@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
-import { globalHome, projectDir, readJson, readYaml, writeYaml } from "./store";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, relative, resolve, sep } from "node:path";
+import { globalHome, projectDir, readJson, readYaml, slugify, writeYaml } from "./store";
 
 /**
  * `.gusteau/project.yaml`: what kind of project this is, its name, and where its design sheet and review file live.
@@ -15,6 +16,12 @@ export type ProjectConfig = {
   sheetBy?: "mycelium";
   platforms?: Record<string, string>;
   platform?: string; form?: Form; product?: string; code?: string[];
+  /** What this is, in the user's own types (harness, website, app…): taste is kept per type. A platform may have its own. */
+  type?: string;
+  /** Other projects whose taste this one draws on, by name ("atlas", "atlas:desktop"): their taste rides in the brief. */
+  like?: string[];
+  /** A profile kept in gusteau's home for a project not set up yet: where the project itself is, if known. */
+  home?: string;
 };
 
 /** What a platform is used with, which decides its scale: a pointer and small type, or fingers. */
@@ -85,8 +92,32 @@ export const codeRoots = (root = process.cwd()) => (loadProject(root).code ?? ["
 export type Known = { name: string; root: string };
 const registryPath = () => join(globalHome(), "projects.yaml");
 
+const real = (p: string) => { try { return realpathSync(p); } catch { return resolve(p); } };
+const TEMP = () => [tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"].map(real);
+const under = (p: string, dirs: string[]) => dirs.some((t) => p === t || p.startsWith(t + sep));
+/**
+ * A folder that won't be there tomorrow: the system's temp folders. Taste kept there isn't a project's. (When
+ * gusteau's own home is a temp folder, a sandbox or a test, everything in it counts.)
+ */
+export function isTemp(root: string): boolean {
+  if (under(real(globalHome()), TEMP())) return false;
+  return under(real(root), TEMP());
+}
+
+/** The repository a git worktree belongs to (its `.git` is a file pointing there), else the folder itself. */
+export function mainWorktree(root: string): string {
+  try {
+    const git = join(root, ".git");
+    if (!lstatSync(git).isFile()) return root;
+    const m = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(readFileSync(git, "utf8"));
+    return m ? resolve(root, m[1]!) : root;
+  } catch { return root; }
+}
+
+/** Remember a product, by name. Temp folders aren't remembered; a git worktree is its repository's checkout, not another product. */
 export function register(root = process.cwd()) {
   const abs = productRoot(root);
+  if (isTemp(abs) || mainWorktree(abs) !== abs) return;
   const all = readYaml<Known[]>(registryPath(), []);
   if (all.some((p) => p.root === abs)) return;
   writeYaml(registryPath(), [...all, { name: projectName(abs), root: abs }]);
@@ -99,6 +130,59 @@ export function knownProjects(): Known[] {
   for (const p of [...readYaml<Known[]>(registryPath(), []), ...history.map((h) => ({ name: h.project, root: h.root }))])
     if (!out.has(p.root)) out.set(p.root, { name: p.name, root: p.root });
   return [...out.values()];
+}
+
+/** Where gusteau keeps taste for a project it hasn't been set up in: a folder in its home, by the project's name. */
+export const profileRoot = (name: string) => join(globalHome(), "projects", slugify(name));
+
+/**
+ * A project by the name the user calls it ("atlas"), and optionally one of its platforms ("atlas:desktop").
+ * The one set up with a `.gusteau/` wins over a profile kept in gusteau's home; null when nothing goes by that name.
+ */
+export function findProject(ref: string): { name: string; root: string; platform?: string } | null {
+  const [name, platform] = ref.split(":") as [string, string?];
+  const want = slugify(name);
+  const hits = knownProjects().filter((k) => slugify(k.name) === want || slugify(basename(k.root)) === want)
+    .filter((k) => existsSync(join(k.root, ".gusteau")))
+    .sort((a, b) => Number(isProfile(a.root)) - Number(isProfile(b.root)) || a.root.length - b.root.length);
+  const hit = hits[0] ?? (existsSync(join(profileRoot(name), ".gusteau")) ? { name, root: profileRoot(name) } : null);
+  if (!hit) return null;
+  if (!platform) return { name: hit.name, root: hit.root };
+  const p = platformRoots(hit.root).find((x) => x.name === platform);
+  return p ? { name: hit.name, root: p.root, platform } : null;
+}
+
+const isProfile = (root: string) => resolve(root).startsWith(join(globalHome(), "projects") + sep);
+
+/**
+ * The folder a project's taste is kept in, by its name: the project itself when gusteau is set up there, else a
+ * profile in gusteau's home, made on first use. So taste can be kept for a project from anywhere, and for one
+ * that has no `.gusteau/` yet. `home` is where the project's code is, when known.
+ */
+export function projectByName(ref: string, home?: string): string {
+  const hit = findProject(ref);
+  if (hit) return hit.root;
+  const [name, platform] = ref.split(":");
+  if (platform) throw new Error(`${name} has no platform "${platform}"`);
+  const root = profileRoot(name!);
+  writeYaml(join(projectDir(root), "project.yaml"), { name, ...(home ? { home } : {}) });
+  const all = readYaml<Known[]>(registryPath(), []);
+  if (!all.some((p) => p.root === root)) writeYaml(registryPath(), [...all, { name, root }]);
+  return root;
+}
+
+/** Forget products whose folder is gone or was a temp folder; a profile in gusteau's home stays. Returns what was dropped. */
+export function pruneProjects(): Known[] {
+  const all = readYaml<Known[]>(registryPath(), []);
+  const keep = all.filter((p) => existsSync(p.root) && !isTemp(p.root) && mainWorktree(p.root) === p.root);
+  if (keep.length !== all.length) writeYaml(registryPath(), keep);
+  return all.filter((p) => !keep.includes(p));
+}
+
+/** The profile gusteau's home holds for a project by this name, if it was kept before the project was set up. */
+export function profileFor(name: string): string | null {
+  const root = profileRoot(name);
+  return existsSync(join(root, ".gusteau")) ? root : null;
 }
 
 /** A path from the product to a platform, as project.yaml keeps it. */

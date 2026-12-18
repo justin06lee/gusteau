@@ -2,7 +2,9 @@ import { join, relative } from "node:path";
 import { audit, coverageLine } from "./audit";
 import { mycSheet } from "./myc";
 import { FORM_NOTES, KIND_NOTES, loadForm, loadKind, rulesFor, type Kind } from "./kind";
-import { platformOf, platformRoots, productRoot } from "./project";
+import { loadProject, platformOf, platformRoots, productRoot } from "./project";
+import { byStrength, drawnFrom } from "./like";
+import { loadTypes, typeOf } from "./types";
 import { parseDecisions, effectivePrefs, type Pref } from "./prefs";
 import { effectiveRejections, type Rejection } from "./rejections";
 import { DEFAULT_RULES, loadRules, type Rule } from "./rules";
@@ -27,7 +29,7 @@ export function summarizeTokens(t: Tokens): string {
   ].join("; ");
 }
 
-const prefLine = (p: Pref) => `- ${p.says}${p.why ? ` (${p.why})` : ""}${p.strength === "hard" ? " [hard]" : ""}`;
+const prefLine = (p: Pref) => `- ${p.says}${p.why ? ` (${p.why})` : ""}${p.strength === "hard" ? " [hard]" : ""}${p.see?.length ? `; see ${p.see.join(", ")}` : ""}`;
 const rejectionLine = (r: Rejection) =>
   `- ${r.tried}${r.said ? `: "${r.said}"` : ""}${r.instead ? `. Went with: ${r.instead}` : ""}${r.when ? ` (${r.when})` : ""}`;
 
@@ -56,7 +58,7 @@ function summarize(t: Tokens, kind: Kind): string {
  * platform's brief: the product's taste and decisions, then the platform's own prefs, tokens and components.
  * At a product with platforms and no tokens of its own, it says which platforms there are.
  */
-export function compileBrief(root = process.cwd()): string {
+export function compileBrief(root = process.cwd(), opts: { like?: string[] } = {}): string {
   const product = productRoot(root);
   const dir = projectDir(product);
   const design = readText(join(dir, "DESIGN.md")) ?? "";
@@ -64,7 +66,12 @@ export function compileBrief(root = process.cwd()): string {
   const kind = loadKind(root);
   const platform = platformOf(root);
   const platforms = platformRoots(root);
-  const { global, project, platform: own } = effectivePrefs(root, kind);
+  const { global, type: ofType, project, platform: own } = effectivePrefs(root, kind);
+  for (const list of [global, ofType, project, own]) list.sort(byStrength);
+  const type = typeOf(root);
+  const typeDef = type ? loadTypes().find((t) => t.name === type) : undefined;
+  // other projects this one draws on, by name: kept in project.yaml, or asked for this once
+  const likes = [...new Set([...(loadProject(product).like ?? []), ...(loadProject(root).like ?? []), ...(opts.like ?? [])])];
   const rejections = effectiveRejections(root, kind);
   const decisions = parseDecisions(readText(join(dir, "DECISIONS.md")) ?? "").filter((d) => /accept/i.test(d.status));
   // what the front end is made of and how much of it the sheet shows; with mycelium, what changed since approved
@@ -85,10 +92,12 @@ export function compileBrief(root = process.cwd()): string {
   const others = platforms.filter((p) => p.name !== platform);
   add("Goal", [
     ...(goal ? [goal] : []),
+    ...(type ? [`Type: ${type}.${typeDef ? ` ${typeDef.is}` : ""}`] : []),
     `Kind: ${kind}. ${KIND_NOTES[kind]}`,
     ...(platform && form ? [`Platform: ${platform}. ${FORM_NOTES[form]}${others.length ? ` The product also ships as ${others.map((p) => p.name).join(", ")}; each platform has its own tokens and design sheet.` : ""}`] : []),
   ]);
   add("Taste", global.map(prefLine));
+  if (type) add(`For every ${type}`, ofType.map(prefLine));
   const here = [
     ...(tokens ? [`- Tokens in ${platform ? "this platform's " : ""}.gusteau/tokens.json: ${summarize(tokens, kind)}. Every ${kind === "terminal" ? "color" : "size, color and duration"} comes from there.`] : []),
     ...(sheetAudit.pieces.length && sheet ? [`- The design sheet (${sheet}) shows ${coverageLine(sheetAudit)}.${sheetAudit.missing.length ? " `gusteau sheet audit` lists the rest; put each on it." : ""}`] : []),
@@ -104,6 +113,7 @@ export function compileBrief(root = process.cwd()): string {
       ...platforms.map((p) => `- ${p.name} (${p.form}): ${relative(root, p.root) || "."}`),
       "- Each has its own tokens, design sheet and review. Work on one with `--platform <name>` (or from its folder): `gusteau brief --platform <name>`.",
     ]);
+  for (const ref of likes) add(`Drawn from ${ref}`, drawnFrom(ref));
   add("Tried and turned down", rejections.map(rejectionLine));
   const limits = rules.flatMap((r) => (LIMITS[r.id] && (r.min ?? r.max ?? r.step) != null ? [LIMITS[r.id]!(r)] : []));
   add("Limits", [
@@ -123,6 +133,8 @@ export function compileBrief(root = process.cwd()): string {
     "- `gusteau review` lists the user's new notes and verdicts. Act on them, answer each with `gusteau review reply <item> \"...\" --applied <pref ids>`, and record the taste in them in their words: `gusteau learn --says \"...\" --item <item> --quote \"...\" --topic <topic>`. When they change their mind about a pref listed here, add `--replaces <id>` (`gusteau prefs` has the ids), or the old one stays in this brief. When they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
     "- When the request names another company's or product's look, `gusteau ref <name>` returns its saved sheet; if there is none, research that design and save one with `gusteau ref save <name> <file>` (`gusteau ref template` prints the outline).",
     ...(myc ? ["- `myc search <words>` finds components already built; reuse one before making another. A sheet item's id is the component's mycelium slug."] : []),
+    "- When the request names another of the user's projects (\"like atlas\", \"the way quill does it\"), `gusteau like <project>` has that project's whole taste and where its code is; `gusteau like <project> --keep` keeps it in this brief.",
+    ...(type ? [] : ["- This project has no type yet. `gusteau type set <name>` says what it is (`gusteau types` lists them), so the taste for that type applies."]),
     "- `gusteau primer <name>` has the design basics.",
   ]);
   return out.join("\n") + "\n";
