@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isTemp, loadProject, mainWorktree } from "./project";
@@ -305,6 +305,8 @@ export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
   const found = collect({ ...opts, me });
   const byProject = new Map<string, Prompt[]>();
   for (const p of found.prompts) byProject.set(p.project, [...(byProject.get(p.project) ?? []), p]);
+  // the files an earlier run wrote here go first: a project with nothing left to read shouldn't keep a stale file
+  for (const f of readJson<{ files?: string[] } | null>(join(dir, "state.json"), null)?.files ?? []) rmSync(join(dir, basename(f)), { force: true });
   const written = [...byProject].sort((a, b) => b[1].length - a[1].length).map(([project, prompts]) => {
     const file = join(dir, `${slugify(project) || "unknown"}.md`);
     const body = projectFile(project, prompts, opts.cut ?? 2500);
@@ -313,7 +315,7 @@ export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
   });
   writeText(join(dir, "prompts.jsonl"), found.prompts.map((p) => JSON.stringify(p)).join("\n") + "\n");
   const last = found.prompts.at(-1)?.at.slice(0, 10) ?? "";
-  writeJson(join(dir, "state.json"), { ranAt: new Date().toISOString(), through: last, since: opts.since ?? null, read: found.read, kept: found.prompts.length, ...(me?.length ? { me } : {}) });
+  writeJson(join(dir, "state.json"), { ranAt: new Date().toISOString(), through: last, since: opts.since ?? null, read: found.read, kept: found.prompts.length, ...(me?.length ? { me } : {}), files: written.map((w) => basename(w.file)) });
   writeText(join(dir, "index.md"), [
     "# Mined prompts", "",
     `${found.prompts.length} prompts kept of ${found.read} read${opts.since ? `, since ${opts.since}` : ""}${opts.all ? " (all of them)" : " (the ones about look and feel, and the short replies around them)"}, from ${Object.entries(found.bySource).map(([s, n]) => `${s} ${n}`).join(", ") || "no transcripts"}.`,

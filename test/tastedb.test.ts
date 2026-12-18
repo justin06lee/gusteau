@@ -7,7 +7,8 @@ import { initProject } from "../src/core/init";
 import { keepLike, listProjects, tasteOf } from "../src/core/like";
 import { cleanPrompt, collect, designScore, mine, projectOf, relayed } from "../src/core/mine";
 import { effectivePrefs, loadPrefs, observe } from "../src/core/prefs";
-import { findProject, loadProject, profileRoot, projectByName } from "../src/core/project";
+import { findProject, knownProjects, loadProject, profileRoot, projectByName, pruneProjects, register } from "../src/core/project";
+import { addPlatform } from "../src/core/platform";
 import { addRejection, effectiveRejections } from "../src/core/rejections";
 import { loadTokens } from "../src/core/tokens";
 import { loadTypes, saveType, setType, typeFrom, typeOf } from "../src/core/types";
@@ -110,6 +111,33 @@ describe("projects by name", () => {
     expect(loadPrefs("project", root).map((p) => p.says)).toEqual(["Flat and tonal, no borders"]);
     expect(existsSync(at)).toBe(false);
     expect(findProject("iris")!.root).toBe(root);
+  });
+
+  test("a folder that became a platform of a product is that product, never a second project agreeing with it", () => {
+    const atlas = project("atlas", "app");
+    // the desktop app was set up on its own first, and said something
+    const desktop = join(atlas, "apps", "desktop");
+    mkdirSync(desktop, { recursive: true });
+    initProject(desktop, "the desktop app", { name: "atlas-desktop" });
+    observe({ says: "Panels float", topic: "layout.panels", at: "2026-09-01" }, desktop);
+    expect(knownProjects().map((k) => k.name).sort()).toEqual(["atlas", "atlas-desktop"]);
+    // then it became the product's desktop platform
+    addPlatform(atlas, "desktop", { dir: "apps/desktop" });
+    expect(knownProjects().map((k) => k.name)).toEqual(["atlas"]);
+    expect(loadPrefs("platform", desktop).map((p) => p.scope)).toEqual(["platform"]);
+    observe({ says: "Panels float", topic: "layout.panels", at: "2026-09-02" }, desktop);
+    // one product saying it twice is not two projects agreeing
+    expect(loadPrefs("global")).toEqual([]);
+    expect(loadPrefs("type", atlas)).toEqual([]);
+    expect(pruneProjects().map((p) => p.name)).toEqual(["atlas-desktop"]);
+  });
+
+  test("the folder gusteau's own home sits in is not a project", () => {
+    const user = tmp();
+    process.env.GUSTEAU_HOME = join(user, ".gusteau");
+    register(user);
+    observe({ says: "Quiet", topic: "look.quiet", scope: "global" }, user);
+    expect(knownProjects()).toEqual([]);
   });
 
   test("like: another project's whole taste by name, kept in the brief when asked", () => {
@@ -231,6 +259,15 @@ describe("mine: the user's prompts from every agent's transcripts", () => {
     expect(readFileSync(join(out, "index.md"), "utf8")).toContain("- [ ] atlas: 5 prompts");
     expect(readFileSync(join(out, "prompts.jsonl"), "utf8").trim().split("\n")).toHaveLength(7);
     expect(JSON.parse(readFileSync(join(out, "state.json"), "utf8")).through).toBe("2026-12-03");
+  });
+
+  test("a later run takes away the files of projects with nothing left to read", () => {
+    const out = join(tmp(), "mine");
+    mine({ home: home(), out });
+    expect(existsSync(join(out, "quill.md"))).toBe(true);
+    mine({ home: home(), out, projects: ["atlas"] });
+    expect(existsSync(join(out, "quill.md"))).toBe(false);
+    expect(existsSync(join(out, "atlas.md"))).toBe(true);
   });
 
   test("the user's name, given once, marks what speaks of them and is remembered", () => {

@@ -183,7 +183,7 @@ switch (cmd) {
     const all = listProjects();
     if (o.json) { console.log(JSON.stringify(all, null, 2)); break; }
     for (const p of all.sort((a, b) => a.name.localeCompare(b.name)))
-      console.log(`${p.name.padEnd(22)} ${(p.type ?? "-").padEnd(10)} ${String(p.prefs).padStart(3)} prefs${p.platforms.length ? `  platforms: ${p.platforms.join(", ")}` : ""}${p.setUp ? "" : "  (not set up; taste kept in gusteau's home)"}  ${p.root}`);
+      console.log(`${p.name.padEnd(22)} ${(p.type ?? "-").padEnd(10)} ${String(p.prefs).padStart(3)} prefs${p.platforms.length ? `  platforms: ${p.platforms.join(", ")}` : ""}${p.profile ? "  (taste kept in gusteau's home)" : p.setUp ? "" : "  (no tokens yet)"}  ${p.root}`);
     break;
   }
   case "like": {

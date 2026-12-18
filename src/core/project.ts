@@ -114,21 +114,33 @@ export function mainWorktree(root: string): string {
   } catch { return root; }
 }
 
-/** Remember a product, by name. Temp folders aren't remembered; a git worktree is its repository's checkout, not another product. */
+/**
+ * Is this folder a product of its own? Not a temp folder, not a git worktree (that is its repository's checkout),
+ * and not the folder gusteau's home sits in: run from there, "the project's taste" would be the global taste itself.
+ */
+const isProduct = (abs: string) => !isTemp(abs) && mainWorktree(abs) === abs && real(projectDir(abs)) !== real(globalHome());
+
+/** Remember a product, by name. A platform is remembered as its product. */
 export function register(root = process.cwd()) {
   const abs = productRoot(root);
-  if (isTemp(abs) || mainWorktree(abs) !== abs) return;
+  if (!isProduct(abs)) return;
   const all = readYaml<Known[]>(registryPath(), []);
   if (all.some((p) => p.root === abs)) return;
   writeYaml(registryPath(), [...all, { name: projectName(abs), root: abs }]);
 }
 
-/** Registered products and the ones `init` remembered, once each. */
+/**
+ * Registered products and the ones `init` remembered, once each. A folder remembered before it became a
+ * platform counts as its product, so one product is never weighed as two that agree with each other.
+ */
 export function knownProjects(): Known[] {
   const history = readYaml<{ project: string; root: string }[]>(join(globalHome(), "history.yaml"), []);
   const out = new Map<string, Known>();
-  for (const p of [...readYaml<Known[]>(registryPath(), []), ...history.map((h) => ({ name: h.project, root: h.root }))])
-    if (!out.has(p.root)) out.set(p.root, { name: p.name, root: p.root });
+  for (const p of [...readYaml<Known[]>(registryPath(), []), ...history.map((h) => ({ name: h.project, root: h.root }))]) {
+    const root = productRoot(p.root);
+    if (out.has(root) || !isProduct(root)) continue;
+    out.set(root, { name: root === p.root ? p.name : projectName(root), root });
+  }
   return [...out.values()];
 }
 
@@ -152,7 +164,8 @@ export function findProject(ref: string): { name: string; root: string; platform
   return p ? { name: hit.name, root: p.root, platform } : null;
 }
 
-const isProfile = (root: string) => resolve(root).startsWith(join(globalHome(), "projects") + sep);
+/** Is this taste kept in gusteau's home, for a project gusteau isn't set up in? */
+export const isProfile = (root: string) => resolve(root).startsWith(join(globalHome(), "projects") + sep);
 
 /**
  * The folder a project's taste is kept in, by its name: the project itself when gusteau is set up there, else a
@@ -174,7 +187,8 @@ export function projectByName(ref: string, home?: string): string {
 /** Forget products whose folder is gone or was a temp folder; a profile in gusteau's home stays. Returns what was dropped. */
 export function pruneProjects(): Known[] {
   const all = readYaml<Known[]>(registryPath(), []);
-  const keep = all.filter((p) => existsSync(p.root) && !isTemp(p.root) && mainWorktree(p.root) === p.root);
+  // gone, temp, a worktree, the home folder, or a folder that has since become a platform of another product
+  const keep = all.filter((p) => existsSync(p.root) && isProduct(p.root) && productRoot(p.root) === p.root);
   if (keep.length !== all.length) writeYaml(registryPath(), keep);
   return all.filter((p) => !keep.includes(p));
 }

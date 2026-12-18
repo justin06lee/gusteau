@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { loadKind, rulesFor, type Kind } from "./kind";
 import { formOf, FORMS, loadProject, platformRoots, productRoot, relFrom, saveProject, type Form } from "./project";
 import { loadRules } from "./rules";
-import { writeJson } from "./store";
+import { projectDir, readYaml, writeJson, writeYaml } from "./store";
 import { loadTokens, platformTokens, tokensPath, type Tokens } from "./tokens";
 
 export { FORMS };
@@ -35,6 +35,12 @@ export function addPlatform(root: string, name: string, opts: { dir?: string; fo
   const tokens = platformTokens(base, form, rulesFor(loadRules(), opts.kind ?? loadKind(product), form));
   const kept = existsSync(tokensPath(dir)) && !opts.force;
   if (!kept) writeJson(tokensPath(dir), { ...tokens, name: base.name });
+  // taste the folder kept while it stood on its own is this platform's now
+  for (const file of ["prefs.yaml", "rejections.yaml"]) {
+    const path = join(projectDir(dir), file);
+    const kept = readYaml<{ scope?: string }[]>(path, []);
+    if (kept.some((x) => x.scope === "project")) writeYaml(path, kept.map((x) => (x.scope === "project" ? { ...x, scope: "platform" } : x)));
+  }
   saveProject({ platform: name, form, product: relFrom(dir, product), ...(opts.code ? { code: opts.code.map((c) => relFrom(dir, resolve(product, c))) } : {}), ...(opts.kind ? { kind: opts.kind } : {}) }, dir);
   saveProject({ platforms: { ...(loadProject(product).platforms ?? {}), [name]: relFrom(product, dir) } }, product);
   return { name, root: dir, form, tokens: kept ? loadTokens(dir)! : tokens, kept };
