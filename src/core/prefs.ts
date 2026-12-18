@@ -335,6 +335,23 @@ function fromGroup(g: Group, scope: Scope = "global", name: (id: string) => stri
   return p;
 }
 
+/**
+ * Taste that moved up keeps up with the projects that hold it: what they have said since is its evidence too,
+ * and its strength follows. Only for taste promotion made; one the user stated at that level is theirs as stated.
+ */
+function keepUp(p: Pref, g: Group): boolean {
+  if (p.source !== "promoted" || !isActive(p)) return false;
+  const key = (e: Evidence) => [e.project, e.platform, e.item, e.quote, e.at, e.against].join("\u0000");
+  const have = new Set((p.evidence ?? []).map(key));
+  const fresh = g.prefs.flatMap((x) => x.evidence ?? []).filter((e) => !have.has(key(e)));
+  const from = [...new Set([...(p.from ?? []), ...g.projects.map(nameOf)])];
+  if (!fresh.length && from.length === (p.from ?? []).length) return false;
+  p.evidence = [...(p.evidence ?? []), ...fresh];
+  p.from = from;
+  restrength(p);
+  return true;
+}
+
 /** Where taste two or more projects agree on belongs: with their type when they are all of one type, else with everything. */
 const homeOf = (g: Group): { scope: "type"; type: string } | { scope: "global" } =>
   g.types.length === 1 && g.types[0] ? { scope: "type", type: g.types[0] } : { scope: "global" };
@@ -356,11 +373,14 @@ export function autoPromote(): { promoted: Pref[]; demoted: Pref[] } {
     global.push(p); promoted.push(p); globalChanged = true;
   };
   for (const g of groups()) {
-    if (g.projects.length < 2 || g.against.length || global.some((x) => same(x, g.prefs[0]!))) continue;
+    if (g.projects.length < 2 || g.against.length) continue;
+    const up = global.find((x) => same(x, g.prefs[0]!));
+    if (up) { if (keepUp(up, g)) globalChanged = true; continue; }
     const home = homeOf(g);
     if (home.scope === "global") { toGlobal(g); continue; }
     const kept = byType.get(home.type) ?? [];
-    if (kept.some((x) => same(x, g.prefs[0]!))) continue;
+    const there = kept.find((x) => same(x, g.prefs[0]!));
+    if (there) { if (keepUp(there, g)) touched.add(home.type); continue; }
     const p = fromGroup(g, "type", nameOf, home.type);
     byType.set(home.type, [...kept, p]); touched.add(home.type); promoted.push(p);
   }

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import pkg from "../package.json";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { compileBrief } from "./core/brief";
@@ -68,7 +69,7 @@ const USAGE = `gusteau: a taste layer for agents
   is kept in gusteau's home until it is.
 `;
 
-const { values: o, positionals } = parseArgs({
+const OPTIONS = {
   allowPositionals: true,
   options: {
     root: { type: "string" }, tokens: { type: "string" }, json: { type: "boolean" }, limit: { type: "string" },
@@ -84,9 +85,15 @@ const { values: o, positionals } = parseArgs({
     project: { type: "string" }, type: { type: "string" }, like: { type: "string" }, only: { type: "string" }, keep: { type: "boolean" }, drop: { type: "boolean" },
     is: { type: "string" }, words: { type: "string" }, at: { type: "string" }, see: { type: "string" }, prune: { type: "boolean" },
     new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" }, me: { type: "string" },
-    help: { type: "boolean", short: "h" },
+    help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
-});
+} as const;
+// an option gusteau doesn't have is said plainly, not thrown as a stack
+const { values: o, positionals } = (() => {
+  try { return parseArgs(OPTIONS); }
+  catch (e) { console.error(`${(e as Error).message.split(". To specify")[0]}. gusteau help lists the commands and their options.`); return process.exit(2); }
+})();
+if (o.version || positionals[0] === "version") { console.log(pkg.version); process.exit(0); }
 const [cmd, ...args] = positionals;
 const list = (s?: string) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : undefined);
 const fail = (msg: string): never => (console.error(msg), process.exit(2));

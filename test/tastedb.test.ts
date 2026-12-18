@@ -89,6 +89,20 @@ describe("types: what the user is making", () => {
     expect(t.promoted.map((p) => [p.scope, p.from])).toEqual([["global", ["every harness", "every website"]]]);
   });
 
+  test("taste that moved up keeps up with what its projects say afterwards", () => {
+    const [a, b, c] = [project("atlas", "app"), project("quill", "app"), project("ferry", "app")];
+    observe({ says: "Rows are short", topic: "rows.short", quote: "shorter rows", at: "2026-09-01" }, a);
+    observe({ says: "Rows are short", topic: "rows.short", quote: "tighter", at: "2026-09-02" }, b);
+    const up = () => loadPrefs("type", a).find((p) => p.topic === "rows.short")!;
+    expect(up().evidence).toHaveLength(2);
+    expect(up().strength).toBe("strong");
+    observe({ says: "Rows are short", topic: "rows.short", quote: "still too tall", at: "2026-09-03" }, a);
+    observe({ says: "Rows are short", topic: "rows.short", quote: "way too tall", at: "2026-09-04" }, c);
+    expect(up().evidence!.map((e) => e.quote)).toEqual(["shorter rows", "tighter", "still too tall", "way too tall"]);
+    expect(up().from).toEqual(["atlas", "quill", "ferry"]);
+    expect(up().strength).toBe("hard");
+  });
+
   test("evidence keeps the day it was said and where it is done right", () => {
     const a = project("quill");
     const p = observe({ says: "Sidebars float", quote: "make the sidebar float", at: "2026-10-02", see: ["quill:src/Sidebar.tsx"] }, a).pref;
