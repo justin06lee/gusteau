@@ -12,7 +12,10 @@ import { demote, isActive, loadPrefs, observe, promote, replacePref } from "./co
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, STACKS } from "./core/sheet";
 import { addPlatform } from "./core/platform";
-import { FORMS, platformOf, platformRoots, projectName, resolveRoot } from "./core/project";
+import { FORMS, platformOf, platformRoots, projectByName, projectName, resolveRoot } from "./core/project";
+import { keepLike, listProjects, PARTS, tasteOf } from "./core/like";
+import { mine } from "./core/mine";
+import { loadTypes, saveType, setType, typeOf } from "./core/types";
 import { audit, formatAudit } from "./core/audit";
 import { addRejection } from "./core/rejections";
 import { primer } from "./core/primers";
@@ -22,21 +25,32 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const root = z.string().optional().describe("Project root; defaults to the working directory");
 const platform = z.string().optional().describe("One of the product's platforms (web, desktop, mobile…), each with its own tokens, sheet and library");
 /** The folder a call works in: the project, or one of its platforms. */
-const at = (a: { root?: string; platform?: string }) => resolveRoot(a.root ?? process.cwd(), a.platform);
+const at = (a: { root?: string; platform?: string; project?: string }) => resolveRoot(a.project ? projectByName(a.project) : a.root ?? process.cwd(), a.platform);
+const project = z.string().optional().describe("A project by the name the user calls it, from anywhere; taste for one gusteau isn't set up in is kept in gusteau's home");
 
 export function server(): McpServer {
-  const s = new McpServer({ name: "gusteau", version: "0.6.0" });
+  const s = new McpServer({ name: "gusteau", version: "0.7.0" });
 
-  s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform } },
-    async (a) => text(compileBrief(at(a))));
+  s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform, like: z.array(z.string()).optional().describe("Other projects of the user's to draw on this once, by name") } },
+    async (a) => text(compileBrief(at(a), { like: a.like })));
   s.registerTool("check", { description: "What's off in the code and the component library, worst first. Fix the top item and run it again until it passes.", inputSchema: { root, platform, tokens: z.string().optional().describe("Token file, if not .gusteau/tokens.json") } },
     async (a) => text(JSON.stringify(await check({ root: at(a), tokens: a.tokens }), null, 2)));
   s.registerTool("taste", { description: "Render a page (file or URL) and measure it against the user's preferences and the rules a value lint can't see: filled actions, accent use, all caps, '!', whitespace, contrast, line length.", inputSchema: { root, platform, target: z.string().describe("HTML file or URL"), width: z.number().optional() } },
     async (a) => text(JSON.stringify(await taste(a.target, { root: at(a), width: a.width }), null, 2)));
   s.registerTool("export", { description: "The tokens as CSS custom properties or a TS module, for code to import instead of writing raw values.", inputSchema: { root, platform, format: z.enum(["css", "ts"]).optional() } },
     async (a) => { const t = loadTokens(at(a)); return text(t ? exportTokens(t, a.format ?? "css") : "no tokens yet: run init"); });
-  s.registerTool("init", { description: "Set up a project's design sheet from what the user is building.", inputSchema: { root, platform, request: z.string(), name: z.string().optional(), kind: z.enum(KINDS).optional().describe("product, marketing or terminal; read from the request if left out"), force: z.boolean().optional() } },
-    async (a) => text(JSON.stringify(initProject(at(a), a.request, { name: a.name, force: a.force, kind: a.kind }).tokens, null, 2)));
+  s.registerTool("init", { description: "Set up a project's design sheet from what the user is building.", inputSchema: { root, platform, request: z.string(), name: z.string().optional(), type: z.string().optional().describe("What it is, in the user's types (`types` lists them); read from the request if left out"), like: z.string().optional().describe("Another of the user's projects to start from: its colors, fonts, corners and motion"), kind: z.enum(KINDS).optional().describe("product, marketing or terminal; read from the request if left out"), force: z.boolean().optional() } },
+    async (a) => { try { return text(JSON.stringify(initProject(at(a), a.request, { name: a.name, force: a.force, kind: a.kind, type: a.type, like: a.like }), null, 2)); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("types", { description: "The user's types of thing they make (website, app, harness…), each with what it is. Taste is kept per type as well as per project and globally.", inputSchema: {} },
+    async () => text(JSON.stringify(loadTypes(), null, 2)));
+  s.registerTool("type_set", { description: "Say what this project is, in the user's types, so that type's taste applies to it. With `is`, adds the type first (a new type of the user's own).", inputSchema: { root, platform, project, name: z.string(), is: z.string().optional().describe("What the type is, in a line, when adding a new one") } },
+    async (a) => { try { if (a.is) saveType({ name: a.name, is: a.is }); return text(JSON.stringify({ type: setType(a.name, at(a)).name, now: typeOf(at(a)) })); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("projects", { description: "Every project gusteau keeps taste for, by the name the user calls it, with its type and how much taste it holds.", inputSchema: {} },
+    async () => text(JSON.stringify(listProjects(), null, 2)));
+  s.registerTool("like", { description: "Another of the user's projects' whole taste, by name (`atlas`, or one platform: `atlas:desktop`): what it is, its tokens, what the user said of it, what they turned down, and where its code and design sheet are. Use when the user says \"like <project>\". `keep` puts it in this project's brief from now on.", inputSchema: { root, platform, ref: z.string(), only: z.array(z.enum(PARTS)).optional(), keep: z.boolean().optional() } },
+    async (a) => { try { if (a.keep) keepLike(a.ref, at(a)); return text(tasteOf(a.ref, a.only) ?? `no project "${a.ref}"; known: ${listProjects().map((p) => p.name).join(", ")}`); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("mine", { description: "Gather every prompt the user wrote to a coding agent on this machine (Claude Code, Codex, Grok, OpenCode, Gemini CLI), cleaned and grouped by project, into files to read their taste out of. Returns where the files are. Read them and record what they show with `learn` (project, at, quote).", inputSchema: { since: z.string().optional().describe("Only prompts from this day on, YYYY-MM-DD"), all: z.boolean().optional().describe("Every prompt, not only the ones about look and feel"), projects: z.array(z.string()).optional() } },
+    async (a) => { const r = mine(a); return text(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); });
   s.registerTool("ref_lookup", { description: "The saved design sheet for a named company or product, or 'not found'.", inputSchema: { name: z.string() } },
     async (a) => text(lookupRef(a.name) ?? "not found"));
   s.registerTool("ref_template", { description: "The outline for a new reference sheet.", inputSchema: {} },
@@ -46,20 +60,24 @@ export function server(): McpServer {
   s.registerTool("learn", {
     description: "Record the user's taste from what they said, as evidence: `says` in their words, with the sheet `item` and their `quote`. Or add to a kept pref (`supports`), record them going against one (`against`), or a change of mind (`replaces`: always pass it when the user goes back on a pref already kept, or the old one stays in the brief). Returns similar prefs (add to one with `supports` instead of duplicating), `conflicts` (active prefs this may contradict: if the user changed their mind, `replace` them) and anything that became, or stopped being, global taste.",
     inputSchema: {
-      root, platform, says: z.string().optional(), why: z.string().optional(), instead: z.string().optional(),
+      root, platform, project, says: z.string().optional(), why: z.string().optional(), instead: z.string().optional(),
       topic: z.string().optional().describe("area.idea, shared across projects: buttons.ghost, motion.no-snap"),
       item: z.string().optional().describe("The design sheet item it was said on"), quote: z.string().optional().describe("What the user wrote"),
-      scope: z.enum(["project", "global"]).optional(), strength: z.enum(["hard", "strong", "lean"]).optional(), tags: z.array(z.string()).optional(),
+      scope: z.enum(["platform", "project", "type", "global"]).optional().describe("Where it holds: this platform, this project, everything of a type, or everywhere. Left out: the project, unless the words say everywhere"),
+      type: z.string().optional().describe("For scope type: the type, when it isn't this project's"),
+      strength: z.enum(["hard", "strong", "lean"]).optional(), tags: z.array(z.string()).optional(),
+      at: z.string().optional().describe("The day the user said it, YYYY-MM-DD, for taste read from old conversations"),
+      see: z.array(z.string()).optional().describe("Where it is done right: files or sheet items, as project:path"),
       supports: z.string().optional(), against: z.string().optional(), replaces: z.string().optional(),
     },
-  }, async ({ root: r, platform: pl, ...o }) => {
-    try { return text(JSON.stringify(observe({ ...o, source: o.item || o.quote ? "review" : "manual" }, resolveRoot(r ?? process.cwd(), pl)), null, 2)); }
+  }, async ({ root: r, platform: pl, project: pr, ...o }) => {
+    try { return text(JSON.stringify(observe({ ...o, source: o.item || o.quote ? "review" : "manual" }, at({ root: r, platform: pl, project: pr })), null, 2)); }
     catch (e) { return text((e as Error).message); }
   });
   s.registerTool("replace", { description: "A change of mind recorded after the fact: the kept pref `old` is replaced by the newer kept pref `next` and leaves the brief. Use it when `learn` was run without `replaces` and left a contradicted pref active.", inputSchema: { root, platform, old: z.string(), next: z.string() } },
     async (a) => { try { return text(JSON.stringify(replacePref(a.old, a.next, at(a)), null, 2)); } catch (e) { return text((e as Error).message); } });
   s.registerTool("prefs", { description: "The taste kept for this project and globally, with strength and evidence.", inputSchema: { root, platform, all: z.boolean().optional().describe("Include superseded and demoted ones") } },
-    async (a) => text(JSON.stringify((["global", "project"] as const).flatMap((sc) => loadPrefs(sc, at(a)).filter((p) => a.all || isActive(p))), null, 2)));
+    async (a) => text(JSON.stringify((["global", "type", "project"] as const).flatMap((sc) => loadPrefs(sc, at(a)).filter((p) => a.all || isActive(p))), null, 2)));
   s.registerTool("demote", { description: "Take a pref out of the user's global taste (undo a promotion); projects keep their own.", inputSchema: { id: z.string() } },
     async (a) => text(JSON.stringify(demote(a.id))));
   s.registerTool("promote", { description: "Make taste global by hand: a candidate held in 2+ projects, or a demoted pref brought back.", inputSchema: { id: z.string() } },
@@ -78,8 +96,8 @@ export function server(): McpServer {
     async (a) => text(formatAudit(audit(at(a)), [projectName(at(a)), platformOf(at(a))].filter(Boolean).join(" "))));
   s.registerTool("reject", {
     description: "Record something the user tried and turned down, in their words, with what they chose instead.",
-    inputSchema: { root, platform, tried: z.string(), said: z.string().optional(), instead: z.string().optional(), scope: z.enum(["project", "global"]).optional() },
-  }, async (a) => text(JSON.stringify(addRejection({ tried: a.tried, said: a.said, instead: a.instead, scope: a.scope ?? "project", source: "manual" }, at(a)))));
+    inputSchema: { root, platform, project, tried: z.string(), said: z.string().optional(), instead: z.string().optional(), scope: z.enum(["project", "type", "global"]).optional(), type: z.string().optional() },
+  }, async (a) => { try { return text(JSON.stringify(addRejection({ tried: a.tried, said: a.said, instead: a.instead, scope: a.scope ?? (a.type ? "type" : "project"), type: a.type, source: "manual" }, at(a)))); } catch (e) { return text((e as Error).message); } });
   s.registerTool("primer", { description: "A short design primer: elements, principles, typography, color, layout, ux.", inputSchema: { name: z.string() } },
     async (a) => text(primer(a.name) ?? "not found"));
   s.registerTool("platform_add", {

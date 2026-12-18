@@ -22,6 +22,7 @@ one note at a time, not in a batch afterwards.
 | "l", "wai", half a sentence | A fragment (`[fragment]`), or a sentence finished in the next note | Read it together with the next note, or skip it. |
 | "looks great! maybe a touch taller though" | Praise with a fix | Do the fix. The praise still confirms what you applied. |
 | "build what i drew", "in general …", "every project" | Taste for everything | `--scope global` |
+| "on any website", "harnesses should never …" | Taste for a type of thing | `--scope type` |
 | Questions ("is that broken or is it just the sample?") | A question | Answer it in the thread |
 
 ## Writing it down
@@ -45,18 +46,25 @@ one note at a time, not in a batch afterwards.
 - **One pref per idea.** A note with three ideas is three `learn`s. A note that
   restates a kept pref is `--supports`.
 
-## Project vs. global
+## Project, type and global
 
 Taste is recorded in the project by default. gusteau moves it:
 
 - Taste that two or more projects agree on (same topic, or the same words) and
-  that no project went against becomes global by itself. Tell the user, and
-  tell them `gusteau demote <id>` undoes it.
-- Global taste that two projects go against is demoted by itself. A single
-  project going against it is an exception for that project only (`--replaces`
-  a global pref records it that way).
-- What the user says as general goes global at once: `--scope global`, or
-  gusteau spots "in general", "every project", "from now on" in the quote.
-- `gusteau prefs` lists what is kept, with strength and evidence counts.
-  `gusteau candidates` lists taste held in two or more projects that something
-  is holding back. `gusteau promote <id>` makes one global by hand.
+  that no project went against moves up by itself: to their **type** when the
+  projects are all one type (two harnesses agreeing says how harnesses look),
+  to **global** when they are of different types. Taste two types hold is
+  global. Tell the user, and tell them `gusteau demote <id>` undoes it.
+- Type or global taste that two projects go against is demoted by itself. A
+  single project going against it is an exception for that project only
+  (`--replaces` records it that way).
+- What the user says as general goes up at once: `--scope global` ("in
+  general", "every project", "from now on"; gusteau spots those in the quote),
+  or `--scope type` ("every website", "any harness"; `--type <type>` names a
+  type other than this project's).
+- `gusteau prefs` lists what is kept, with strength and evidence counts
+  (`--scope type --type <type>` for one type). `gusteau candidates` lists
+  taste held in two or more projects that something is holding back.
+  `gusteau promote <id>` makes one global by hand.
+- A project with no type only ever sends taste to global, which is how one
+  project's look ends up everywhere. Set the type first (`gusteau type set`).

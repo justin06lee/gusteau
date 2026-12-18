@@ -44,14 +44,50 @@ gusteau brief       # the user's taste, this project's prefs, tokens, components
 
 Run `review` first. Notes the user left while no session was open are waiting
 there, and handling them is part of this session (step 5). Read the whole
-brief. The **Taste** section is the user's taste across all projects. **This
-project** holds what this project settled. **Tried and turned down** lists
-attempts the user rejected.
+brief, and build to it so the user doesn't have to correct the result:
+
+- **Taste** is the user's taste everywhere.
+- **For every <type>** is their taste for this type of thing: a website, an
+  app, a harness. The types are their own (`gusteau types`).
+- **This project** holds what this project settled.
+- **Drawn from <project>** is another of their projects this one borrows from.
+- **Tried and turned down** lists attempts the user rejected.
+
+A pref that ends "see <project>:<file>" points at where it is already done
+right. Open that file before building the same thing.
+
+### What it is, and what it is like
+
+```sh
+gusteau type                          # what this project is; gusteau type set <name> says so
+gusteau type add <name> --is "<what it is>"   # a new type, when the user names one ("this is a harness")
+gusteau like <project>                # another of their projects' whole taste, by name
+gusteau like <project> --keep         # and keep it in this project's brief
+gusteau projects                      # the projects known, by name
+```
+
+A project with no type gets only global taste, so set one: ask the user if it
+isn't plain from what they are building. When they say "like <project>", "the
+way <project> does it", or name one of their projects as the look to follow,
+run `gusteau like <project>` (one platform: `<project>:desktop`). It prints
+that project's tokens, everything they said of it, what they turned down, and
+where its code and design sheet are. Read the real components there before
+copying the look. `gusteau init "<request>" --like <project>` starts a new
+project from that one's colors, fonts, corners and motion.
+
+### The first time: read what they have already said
+
+When the user asks to build their taste from their history, or gusteau is new
+on this machine and they want it to know them, `gusteau mine` gathers every
+prompt they ever wrote to a coding agent, by project. Read
+`references/mining.md` and follow it: it is how the database starts full
+instead of empty.
 
 If the project has no `.gusteau/`:
 
-- **A new front end:** `gusteau init "<what the user asked for, in their words>"`.
-  It writes tokens with a few steps per scale (5 space, 3 radii, 4 type sizes;
+- **A new front end:** `gusteau init "<what the user asked for, in their words>"`
+  (`--type <type>` when the request doesn't say what it is; `--like <project>`
+  when they named one to follow). It writes tokens with a few steps per scale (5 space, 3 radii, 4 type sizes;
   more when the request asks for room) and a font choice with its reason.
 - **An existing front end with its own styles:** run `gusteau init`, then fit
   the tokens to what the project already uses, so its real scale is the token
@@ -236,15 +272,20 @@ back, `myc restore <slug>`. Notes are marked `[praise]` (thanks, nothing to do) 
      tried and turned down ("nah, take the ring of text off") is
      `gusteau reject --tried "…" --said "<their words>" --instead "…"`.
    - **Taste said for everything** ("in general", "every project", "from now
-     on") is `--scope global`.
+     on") is `--scope global`. Taste said for a type of thing ("on any
+     website", "harnesses should…") is `--scope type` (`--type <type>` when it
+     isn't this project's type).
+   - **Where it is done right.** When the user approves a piece, or points at
+     one as the model, add `--see <file>` (or `<project>:<file>`) to the pref
+     it shows, so the next build starts from the real thing.
 4. **Tell the user** what you learned, in a line or two at the end of your
    reply. When `learn` or `review` prints `now global taste: …`, say so and
    that one word undoes it (`gusteau demote <id>`). Say the same when something
    is taken out of global taste.
 
-gusteau handles project vs. global on its own. Taste that two or more projects
-agree on, and none went against, becomes global. Global taste that two
-projects go against is demoted.
+gusteau moves taste up on its own. Taste that two or more projects of one type
+agree on, and none went against, becomes that type's. Agreed across types, it
+becomes global. Type or global taste that two projects go against is demoted.
 
 ## Absence over prohibition
 

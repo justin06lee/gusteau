@@ -30,7 +30,13 @@ evidence is weighed across them.
 Global sets limits, the project picks values. "Spacing sits on a 4px grid" is
 global. "Spacing is 4, 8, 12, 20, 32" is the project's.
 
-Precedence: task request > project > global > preset. A `hard` entry at any
+Between them sits the type: what the user is making, in their own list
+(`~/.gusteau/types.yaml`, starting as website, app, terminal; each with what it
+is, an optional kind, and words that mean it). A project (or a platform) names
+its `type` in project.yaml; that type's taste is `~/.gusteau/types/<type>/prefs.yaml`
+and `rejections.yaml`.
+
+Precedence: task request > platform > project > type > global > preset. A `hard` entry at any
 layer can't be overridden by a lower-strength one above it.
 
 ## Records
@@ -102,8 +108,63 @@ from the code (`sheet audit`), not from a registry. With `myc` on the PATH and a
 (`items[id].approved`) passes through the review file. A 0.4 project's
 `sheetBy: mycelium` is taken out by `sheet init`.
 
+## Projects by name
+
+The registry (`~/.gusteau/projects.yaml`) names every product taste is kept
+for. Temp folders and git worktrees aren't registered. `--project <name>`
+resolves through it; for a project with no `.gusteau/`, `learn`, `reject` and
+`type` keep its taste in a profile, `~/.gusteau/projects/<slug>/.gusteau/`
+(project.yaml carries `name` and `home`, where its code is). `init` in a
+project by that name moves the profile's prefs, rejections and type in and
+removes it.
+
+`like <project[:platform]>` prints a project's taste: what it is, tokens,
+active prefs (strongest first, with evidence counts and `see`), accepted
+decisions, rejections, and where its code, sheet and tokens are. `like --keep`
+adds the name to project.yaml `like:`; the brief then carries a "Drawn from"
+section per name (type, tokens, prefs, rejections), as does `brief --like`.
+`init --like` copies that project's color, font, radius and motion tokens.
+
+## Promotion
+
+Prefs are grouped across products by topic (else by their words). A group
+held by two or more products, with none against, moves up: to `type` scope
+when every holder is of one type, else to `global`. A group held by two or
+more types' own prefs moves to global. A product's platforms count as one
+product; a platform with its own type counts for that type. Type or global
+taste with evidence against from two or more projects is demoted.
+
+## Mining
+
+`mine` reads the user's prompts from agent transcripts under the home
+folder: Claude Code (`~/.claude*/projects/**/*.jsonl`: `type: user` lines
+with no tool result, not sidechain or meta; plus `$CLAUDE_CONFIG_DIR`), Codex
+(`~/.codex/sessions/**/*.jsonl`: `UserMessage` items, the folder from
+`session_meta`), Grok (`~/.grok/sessions/<encoded folder>/prompt_history.jsonl`),
+OpenCode (its SQLite store), Gemini CLI (`~/.gemini/tmp/*/logs.json`) and ruri
+(`~/.config/ruri/turns/<chat>/*.md`, the `## User` section). Each prompt is
+cleaned of harness blocks (`<system-reminder>`, `<x:y>` tags, command
+echoes), dropped when it is another agent's message, a bare slash command, or
+said in a temp folder, and kept once per project. The project is the
+repository the folder is in (a worktree counts as its repository; a folder
+that is gone is named from its path). A prompt scores 2 when it uses a design
+word, 1 when it uses three or more layout words; scored prompts are kept, with
+unscored neighbours in the same session up to 400 characters (marked `near`).
+It writes `<home>/mine/<project>.md`, `index.md`, `prompts.jsonl` and
+`state.json` (`through`: the last day read, where `--new` starts).
+
 ## Commands
 
+- `types` lists the types; `type` prints this project's; `type set <name>`
+  sets it (and the type's kind, if the project has none); `type add <name>
+  --is ".." [--kind] [--words]` adds or changes one. `projects` lists known
+  projects (`--prune` forgets missing and temp ones; `projects add <name>
+  [--dir] [--type]` registers one or makes its profile).
+- `learn` takes `--scope type` (`--type <name>` for a type other than the
+  project's), `--at <YYYY-MM-DD>` (the day it was said) and `--see <refs>`
+  (where it is done right). `reject` takes `--scope type`, `--type`, `--at`.
+- `init` takes `--type` (else read from the request by the types' words) and
+  `--like <project>`.
 - `init` writes a project sheet from the global rules and the request. Scales
   have a few steps: five spaces, three radii, four type sizes; room words add
   two wider spaces and two display sizes. Value

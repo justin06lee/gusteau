@@ -34,6 +34,7 @@ Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Global | `~/.gusteau/` (or `$GUSTEAU_HOME`) | rules, your preferences, reference sheets |
+| Type | `~/.gusteau/types/<type>/` | your preferences for one type of thing you make: every website, every app, every harness |
 | Project | `./.gusteau/` | tokens, `DESIGN.md`, `DECISIONS.md`, project preferences; the design sheet and its `review.json` live beside the code (`design/` unless `project.yaml` says otherwise) |
 | Platform | `<platform folder>/.gusteau/` | for a product on several platforms, each platform's own tokens, sheet, review and preferences |
 
@@ -161,9 +162,47 @@ gusteau prefs
 
 `learn` prints the preferences that look like the new one, so evidence goes to the one already kept instead of a copy. The `--topic` (`area.idea`) is how the same taste is recognised across projects. Most notes are fixes to one item ("slightly less padding"), not taste. Telling the two apart is the agent's call, and the skill says how. `--against` records the user going the other way: a project preference with nothing left for it is retired. `--replaces` records a change of mind, and `learn` lists `may conflict` prefs (same topic, or the same subject) when it is left off; `gusteau replace <old> <newer>` retires one after the fact. The old preference is kept but leaves the brief. If the old one is global taste, the new one becomes an exception for this project.
 
-Taste two or more projects agree on, which no project went against, becomes global on its own, and the command that caused it says so. `demote <id>` undoes it, and it stays down until you `promote` it. Global taste that two projects go against is demoted the same way. Something said as general ("in general", "every project", "from now on") goes global at once, as does `--scope global`.
+A preference can point at where it is done right (`--see atlas:src/ShareMenu.tsx`), and the brief passes that on, so the next build starts from the real thing.
+
+Taste two or more projects agree on, which no project went against, moves up on its own (to their type, or to global when they are of different types), and the command that caused it says so. `demote <id>` undoes it, and it stays down until you `promote` it. Global taste that two projects go against is demoted the same way. Something said as general ("in general", "every project", "from now on") goes global at once, as does `--scope global`.
 
 A rejection is its own record (`rejections.yaml`, project or `--scope global`): what was tried, what you said, what was chosen instead and when. `--from-project` reads `DECISIONS.md`: an accepted decision becomes a project preference, and a rejected one, like a review item with verdict `reject`, becomes a rejection. It doesn't turn the review's notes into preferences word for word; `gusteau review` hands those to the agent. `candidates` lists taste held in two or more projects that something holds back from global, and `promote` moves one by hand.
+
+## Types: what you are making
+
+```sh
+gusteau types                                   # website, app, terminal to start with
+gusteau type add harness --is "An agent harness: chat, tool runs, sessions"
+gusteau type set harness                        # this project is one
+gusteau learn --says "Tool runs fold into one quiet line" --scope type
+```
+
+What is right on a marketing site is wrong in a tool you work in all day, so taste is kept per type as well as per project and globally. The types are your own list. `init` reads the type from the request ("a landing page for…") or takes `--type`, and a product's platforms can each be a different type. The brief gives an agent your global taste, then **For every <type>**, then the project's.
+
+Taste moves up by evidence. Two projects of one type agreeing makes it that type's taste, not everyone's: two harnesses with glass menus says how your harnesses look. The same taste in projects of different types, or held by two types, is global.
+
+## Another project's taste, by name
+
+```sh
+gusteau projects                    # every project gusteau keeps taste for
+gusteau like atlas                  # everything about how atlas looks
+gusteau like atlas:desktop --only tokens,prefs
+gusteau like atlas --keep           # this project draws on atlas: it rides in every brief here
+gusteau init "a reader for long articles" --like atlas
+```
+
+"Make it like atlas" is a request an agent can now answer. `like` prints that project's tokens and fonts, everything you said of it, what you turned down there, and where its code and design sheet are, so the agent reads the real components instead of guessing. `--keep` records it in `project.yaml`, and `init --like` starts a new project from that one's colors, fonts, corners and motion. Any command takes `--project <name>` to work on a project from anywhere.
+
+## Mining: start from everything you have already said
+
+```sh
+gusteau mine              # every prompt you wrote to a coding agent, by project, in ~/.gusteau/mine/
+gusteau mine --new        # only what was said since the last run
+```
+
+Coding agents keep a transcript of every session on your machine. `mine` reads your own prompts out of them (never the agent's replies or tool output), takes off what the harness wrapped around them, names the project each was said in, and keeps the ones about look and feel with the short replies around them, where corrections live. It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini CLI and ruri. Nothing leaves the machine.
+
+The skill then has the agent read each project's file and record what it shows, one pref per idea, each with your quote and the day you said it (`learn --project <name> --quote "…" --at 2026-03-02`). Taste for a project gusteau isn't set up in yet is kept in gusteau's home and moves into the project when it is. A taste database built this way starts with what you have said for years, weighed the same way as what you say tomorrow.
 
 ## References
 
@@ -209,10 +248,10 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `types`, `type_set`, `projects`, `like`, `mine`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 
-gusteau steers by what it leaves out, not by what it forbids. The brief never names other projects, never lists the saved references, and never says "don't". The one record of a "no" is this project's and your global rejections, written as what happened (tried, said, went with) rather than as a rule. A reference sheet comes back only when it is asked for by name. Each project's values are kept apart from earlier ones by the code that generates them, not by an instruction to the agent. An agent can't copy what it was never shown.
+gusteau steers by what it leaves out, not by what it forbids. The brief never names other projects unless you asked for one by name (`like`), never lists the saved references, and never says "don't". The one record of a "no" is this project's and your global rejections, written as what happened (tried, said, went with) rather than as a rule. A reference sheet comes back only when it is asked for by name. Each project's values are kept apart from earlier ones by the code that generates them, not by an instruction to the agent. An agent can't copy what it was never shown.
 
 See [SPEC.md](SPEC.md) for the record formats and the details.
