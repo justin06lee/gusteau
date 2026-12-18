@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { isTemp, loadProject, mainWorktree } from "./project";
@@ -28,6 +28,8 @@ export type Prompt = {
   score: number;
   /** Kept only because it sits next to one that is about look and feel. */
   near?: true;
+  /** Another agent passing on what the user wants, not the user typing: it counts only where it quotes them. */
+  relayed?: true;
 };
 
 export type MineOptions = {
@@ -42,6 +44,8 @@ export type MineOptions = {
   temp?: boolean;
   /** Cut a prompt longer than this (pasted logs and files); 0 keeps all of it. */
   cut?: number;
+  /** What the user is called (their name, their handle): a prompt that speaks of them by name was written by another agent. */
+  me?: string[];
 };
 
 // ── cleaning ──────────────────────────────────────────────────────────────────
@@ -50,21 +54,36 @@ export type MineOptions = {
 export function cleanPrompt(raw: string): string {
   let s = raw;
   let before: string;
+  // a block a harness opens the prompt with, whole and first, since it may quote other blocks: its tag is named
+  // like no HTML element (<while-you-were-away>, <agent_context>), and the user's words come after its last close
+  do { before = s; s = s.replace(/^\s*<(?!command-name)([a-z]+[-_][\w-]*)(\s[^>]*)?>[\s\S]*<\/\1>/, ""); } while (s !== before);
   do {
     before = s;
     s = s
       // blocks a harness adds, whole: <system-reminder>, <ruri:context>, <environment_context>, <task-notification>…
-      .replace(/<([a-z][\w-]*:[\w-]+|system-reminder|environment_context|user_instructions|task-notification|memory-update|local-command-stdout|local-command-stderr|local-command-caveat|command-message|command-args|compacted-history|ide_selection|ide_opened_file|pasted_content|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook)(\s[^>]*)?>[\s\S]*?<\/\1>/g, "")
+      .replace(/<([a-z][\w-]*:[\w-]+|system-reminder|environment_context|user_instructions|task-notification|memory-update|local-command-stdout|local-command-stderr|local-command-caveat|command-message|command-args|compacted-history|ide_selection|ide_opened_file|pasted_content|bash-input|bash-stdout|bash-stderr|user-prompt-submit-hook|handoff-note|relevant)(\s[^>]*)?>[\s\S]*?<\/\1>/g, "")
       // a slash command keeps its name
       .replace(/<command-name>\s*([\s\S]*?)\s*<\/command-name>/g, "$1");
   } while (s !== before);
-  // a harness's own status lines
-  s = s.split("\n").filter((l) => !/^↻ /.test(l)).join("\n");
+  // a harness's own lines: a restart, an interruption, the order to carry on after a compaction
+  s = s.split("\n").filter((l) => !HARNESS_LINE.test(l)).join("\n");
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+const HARNESS_LINE = /^(↻ |↩ |Carry on from where it leaves off, now|That is .{1,40}'s answer to the message you sent|It interrupted you: |Your next message bears on these earlier exchanges)/;
+
 /** Lines that are a harness or another agent talking, not the user. */
 const NOT_THE_USER = /^(Caveat:|\[Request interrupted|This session is being continued|Hi,? (this is|it'?s) the .{1,40} chat|From the .{1,40} chat|[\w.-]{2,24} here[.,:]|<[a-z-]+:|\/[\w:-]+$)/;
+
+/** A prompt that opens by saying whose behalf it is on: "(otto, for Sam) …". */
+const RELAY = /^\(\s*[\w .-]{2,24}, for [\w .-]{2,24}[,)]/;
+/** Does this prompt speak of the user by name? Then someone else wrote it. A name inside a path, a handle or an address doesn't count. */
+export function relayed(text: string, me: string[] = []): boolean {
+  if (RELAY.test(text)) return true;
+  // set out like a report (a table, bold labels, code spans throughout): an agent's answer, delivered as a prompt
+  if (/^\|.+\|\s*\n\|[\s:|-]+\|\s*$/m.test(text) || (text.match(/\*\*[^*\n]{2,60}\*\*/g) ?? []).length >= 3 || (text.match(/`[^`\n]{2,60}`/g) ?? []).length >= 6) return true;
+  return me.filter(Boolean).some((n) => new RegExp(`(?<![\\w./@-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|[./@-]\\w)`).test(text));
+}
 
 // ── what is about look and feel ───────────────────────────────────────────────
 
@@ -239,7 +258,7 @@ export function collect(opts: MineOptions = {}): Mined {
     if (seen.has(key)) continue;
     seen.add(key);
     if (opts.projects?.length && !opts.projects.some((p) => slugify(p) === slugify(project))) continue;
-    all.push({ ...r, text: said, project, score: designScore(said) });
+    all.push({ ...r, text: said, project, score: designScore(said), ...(relayed(said, opts.me) ? { relayed: true as const } : {}) });
   }
   all.sort((a, b) => a.at.localeCompare(b.at));
   // a short prompt beside one about look and feel, in the same session, is likely its follow-up or what it answers
@@ -266,12 +285,12 @@ const cutAt = (s: string, n: number) => (n && s.length > n ? `${s.slice(0, n).tr
 
 /** One project's prompts as a file to read: by day and session, each numbered so a finding can cite it. */
 export function projectFile(name: string, prompts: Prompt[], cut = 2500): string {
-  const out = [`# ${name}: what the user said`, "", `${prompts.length} prompts, oldest first. Each is the user's own words, cut off where it ran long. A line marked (near) isn't about look and feel itself: it sits next to one that is, in the same session.`, ""];
+  const out = [`# ${name}: what the user said`, "", `${prompts.length} prompts, oldest first. Each is the user's own words, cut off where it ran long. A line marked (near) isn't about look and feel itself: it sits next to one that is, in the same session. One marked (relayed) was written by another agent passing on what the user wants: it counts only where it quotes them.`, ""];
   let head = "";
   prompts.forEach((p, i) => {
     const h = `## ${p.at.slice(0, 10) || "no date"} · ${p.source} · ${p.session.slice(0, 8)}${p.cwd ? ` · ${p.cwd}` : ""}`;
     if (h !== head) { out.push(h, ""); head = h; }
-    out.push(`[${i + 1}]${p.near ? " (near)" : ""} ${cutAt(p.text, cut)}`, "");
+    out.push(`[${i + 1}]${p.near ? " (near)" : ""}${p.relayed ? " (relayed)" : ""} ${cutAt(p.text, cut)}`, "");
   });
   return out.join("\n");
 }
@@ -280,10 +299,14 @@ export type MineResult = Mined & { dir: string; files: { project: string; file: 
 
 /** Gather the prompts and write them out for reading: a file per project, an index, and everything as JSONL. */
 export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
-  const found = collect(opts);
   const dir = resolve(opts.out ?? mineDir());
+  // the names given once are remembered for the next run
+  const me = opts.me?.length ? opts.me : readJson<{ me?: string[] } | null>(join(dir, "state.json"), null)?.me;
+  const found = collect({ ...opts, me });
   const byProject = new Map<string, Prompt[]>();
   for (const p of found.prompts) byProject.set(p.project, [...(byProject.get(p.project) ?? []), p]);
+  // the files an earlier run wrote here go first: a project with nothing left to read shouldn't keep a stale file
+  for (const f of readJson<{ files?: string[] } | null>(join(dir, "state.json"), null)?.files ?? []) rmSync(join(dir, basename(f)), { force: true });
   const written = [...byProject].sort((a, b) => b[1].length - a[1].length).map(([project, prompts]) => {
     const file = join(dir, `${slugify(project) || "unknown"}.md`);
     const body = projectFile(project, prompts, opts.cut ?? 2500);
@@ -292,7 +315,7 @@ export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
   });
   writeText(join(dir, "prompts.jsonl"), found.prompts.map((p) => JSON.stringify(p)).join("\n") + "\n");
   const last = found.prompts.at(-1)?.at.slice(0, 10) ?? "";
-  writeJson(join(dir, "state.json"), { ranAt: new Date().toISOString(), through: last, since: opts.since ?? null, read: found.read, kept: found.prompts.length });
+  writeJson(join(dir, "state.json"), { ranAt: new Date().toISOString(), through: last, since: opts.since ?? null, read: found.read, kept: found.prompts.length, ...(me?.length ? { me } : {}), files: written.map((w) => basename(w.file)) });
   writeText(join(dir, "index.md"), [
     "# Mined prompts", "",
     `${found.prompts.length} prompts kept of ${found.read} read${opts.since ? `, since ${opts.since}` : ""}${opts.all ? " (all of them)" : " (the ones about look and feel, and the short replies around them)"}, from ${Object.entries(found.bySource).map(([s, n]) => `${s} ${n}`).join(", ") || "no transcripts"}.`,

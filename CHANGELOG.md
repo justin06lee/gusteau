@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+What reading a few thousand real prompts into a taste database turned up:
+
+- **`gusteau edit <id>`** puts a kept pref right: its wording, topic, reason, alternative, strength, where to look. Its evidence stays. A reworded pref remembers how it was worded, so projects that said it the old way still count as holding it. Giving a pref the topic other projects use moves it up, as recording it would have.
+- **`gusteau forget <id>`** takes away a pref or rejection recorded by mistake; what it had replaced comes back. Taste that moved up from projects that still hold it is refused (it would only move up again): `demote` it. **`gusteau rejections`** lists what was turned down, with ids.
+- **Where taste holds is read from the user's words.** "everywhere", "in general", "from now on" make a pref global only when they are in the quote; the wording of `--says` counts only when no quote was kept.
+- **`mine` keeps the user's words, not agents'.**
+  - Notes an agent wrote to itself (a handoff after a compaction, a "while you were away" block, any block a harness opens a prompt with) are taken off.
+  - A prompt another agent wrote on the user's behalf is marked `(relayed)`: one that opens "(name, for name)", is set out like a report, or speaks of the user by name (`--me <names>`, remembered after the first run). It counts only where it quotes them.
+  - A later run removes the files of projects with nothing left to read.
+- **One product is never two projects that agree.** A folder remembered before it became a platform counts as its product, and the folder gusteau's home sits in is no project. `platform add` turns a folder's own taste into the platform's. `projects --prune` forgets folders that became platforms. `projects` tells a profile kept in gusteau's home from a project with no tokens yet, and shows a platform's own type.
+- **Taste that moved up keeps up.** A promoted type or global pref takes in what its projects say afterwards (evidence, the projects it is from, strength), instead of staying as it was the day it moved.
+- **A long list of taste in the brief is set out by what it is about:** from twelve prefs on, under a heading per topic area.
+- `gusteau --version`. An option gusteau doesn't have is one plain line, not a stack trace. The MCP server has `edit` and `forget`, `mine` takes `me`, and it reports the package's version.
+
 ## 0.7.0
 
 - **Taste per type of thing you make.** Your own list of types (`gusteau types`; it starts as website, app, terminal; `type add` makes more). A project says what it is (`type set`, `init --type`, or read from the request), and a product's platforms can differ. Taste and rejections are kept per type (`--scope type`), and the brief has a **For every <type>** section.
@@ -9,9 +25,6 @@
 - **`gusteau mine`** gathers every prompt you wrote to a coding agent (Claude Code, Codex, Grok, OpenCode, Gemini CLI, ruri), cleaned and grouped by project, for an agent to read your taste out of. `--new` reads only what was said since the last run. The skill's `references/mining.md` is the method.
 - `learn --at <day>` dates evidence read from old conversations. `learn --see <file>` points a pref at where it is done right, and the brief passes it on.
 - Briefs list taste strongest first. The registry skips temp folders and git worktrees.
-
-## Unreleased
-
 - **Changes of mind no longer leave the old pref in the brief:** `learn` lists active prefs it may contradict (`may conflict`) and says to use `--replaces`; `gusteau replace <old> <newer>` (and the `replace` MCP tool) retires one after the fact; the skill, tool descriptions and brief say to pass `--replaces`.
 
 ## 0.6.0

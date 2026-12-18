@@ -62,9 +62,16 @@ Taste is recorded in the project by default. gusteau moves it:
   general", "every project", "from now on"; gusteau spots those in the quote),
   or `--scope type` ("every website", "any harness"; `--type <type>` names a
   type other than this project's).
+- Taste that moved up keeps up: what its projects say afterwards is added to
+  it. When it reads as one project's wording, give it a general one with
+  `gusteau edit <id> --says "…"`; the projects still count as holding it.
 - `gusteau prefs` lists what is kept, with strength and evidence counts
   (`--scope type --type <type>` for one type). `gusteau candidates` lists
   taste held in two or more projects that something is holding back.
   `gusteau promote <id>` makes one global by hand.
+- `gusteau edit <id>` puts a pref right (wording, `--topic`, `--why`, `--see`)
+  and keeps its evidence. `gusteau forget <id>` takes away one recorded by
+  mistake (a rejection too: `gusteau rejections` lists them). Neither is for
+  a change of mind: that is `--replaces`.
 - A project with no type only ever sends taste to global, which is how one
   project's look ends up everywhere. Set the type first (`gusteau type set`).

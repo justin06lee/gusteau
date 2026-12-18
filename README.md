@@ -148,6 +148,8 @@ gusteau reject --tried "Outlined pills" --said "too busy" --instead "ghost butto
 gusteau candidates
 gusteau promote <id>
 gusteau demote <id>
+gusteau edit <id> --says "Hover changes value only" --topic hover.value
+gusteau forget <id>
 ```
 
 Each preference keeps what it says, why, what to do instead, its scope and its strength, plus its evidence: each time the user showed it (the project, the sheet item, their words, the verdict). Strength follows the evidence. Said once, a preference leans; said twice, or with "hate", "never" or "always", it is strong; four times, it is hard. Recording taste from a note looks like this:
@@ -164,7 +166,9 @@ gusteau prefs
 
 A preference can point at where it is done right (`--see atlas:src/ShareMenu.tsx`), and the brief passes that on, so the next build starts from the real thing.
 
-Taste two or more projects agree on, which no project went against, moves up on its own (to their type, or to global when they are of different types), and the command that caused it says so. `demote <id>` undoes it, and it stays down until you `promote` it. Global taste that two projects go against is demoted the same way. Something said as general ("in general", "every project", "from now on") goes global at once, as does `--scope global`.
+Taste two or more projects agree on, which no project went against, moves up on its own (to their type, or to global when they are of different types), and the command that caused it says so. `demote <id>` undoes it, and it stays down until you `promote` it. Global taste that two projects go against is demoted the same way. Something said as general ("in general", "every project", "from now on" in your own words, the `--quote`) goes global at once, as does `--scope global`. Taste that moved up keeps up with its projects: what they say afterwards is its evidence too.
+
+`edit` puts a kept preference right without losing its evidence: its wording, `--topic`, `--why`, `--instead`, `--strength`, `--see` (an empty value takes a field away). A reworded preference remembers how it was worded, so the same thing said the old way is still that one. `forget` takes away a preference or a rejection that was recorded by mistake, and what it had replaced comes back. A change of mind is not a mistake: that is `--replaces`, which keeps the history. `gusteau rejections` lists what was turned down, with ids.
 
 A rejection is its own record (`rejections.yaml`, project or `--scope global`): what was tried, what you said, what was chosen instead and when. `--from-project` reads `DECISIONS.md`: an accepted decision becomes a project preference, and a rejected one, like a review item with verdict `reject`, becomes a rejection. It doesn't turn the review's notes into preferences word for word; `gusteau review` hands those to the agent. `candidates` lists taste held in two or more projects that something holds back from global, and `promote` moves one by hand.
 
@@ -198,9 +202,10 @@ gusteau init "a reader for long articles" --like atlas
 ```sh
 gusteau mine              # every prompt you wrote to a coding agent, by project, in ~/.gusteau/mine/
 gusteau mine --new        # only what was said since the last run
+gusteau mine --me Sam     # your name: a prompt that speaks of you by name was written by another agent
 ```
 
-Coding agents keep a transcript of every session on your machine. `mine` reads your own prompts out of them (never the agent's replies or tool output), takes off what the harness wrapped around them, names the project each was said in, and keeps the ones about look and feel with the short replies around them, where corrections live. It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini CLI and ruri. Nothing leaves the machine.
+Coding agents keep a transcript of every session on your machine. `mine` reads your own prompts out of them (never the agent's replies or tool output), takes off what the harness wrapped around them, names the project each was said in, and keeps the ones about look and feel with the short replies around them, where corrections live. An agent's notes to itself (a handoff after a compaction) are left out, and a prompt another agent wrote on your behalf is marked `(relayed)`, so it counts only where it quotes you. It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini CLI and ruri. Nothing leaves the machine.
 
 The skill then has the agent read each project's file and record what it shows, one pref per idea, each with your quote and the day you said it (`learn --project <name> --quote "…" --at 2026-03-02`). Taste for a project gusteau isn't set up in yet is kept in gusteau's home and moves into the project when it is. A taste database built this way starts with what you have said for years, weighed the same way as what you say tomorrow.
 
@@ -248,7 +253,7 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `types`, `type_set`, `projects`, `like`, `mine`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `types`, `type_set`, `projects`, `like`, `mine`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `replace`, `edit`, `forget`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 

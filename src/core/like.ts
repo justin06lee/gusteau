@@ -2,7 +2,7 @@ import { join, relative } from "node:path";
 import { section, summarizeTokens } from "./brief";
 import { loadKind } from "./kind";
 import { isActive, loadPrefs, parseDecisions, support, type Pref } from "./prefs";
-import { findProject, knownProjects, loadProject, platformRoots, saveProject } from "./project";
+import { findProject, isProfile, knownProjects, loadProject, platformRoots, saveProject } from "./project";
 import { loadRejections, type Rejection } from "./rejections";
 import { projectDir, readText } from "./store";
 import { loadTokens } from "./tokens";
@@ -102,10 +102,11 @@ export function keepLike(ref: string, root?: string, drop = false): string[] {
 }
 
 /** Every project gusteau knows by name, with what it is and how much taste it holds. */
-export function listProjects(): { name: string; root: string; type?: string; prefs: number; platforms: string[]; setUp: boolean }[] {
+export function listProjects(): { name: string; root: string; type?: string; prefs: number; platforms: string[]; setUp: boolean; profile: boolean }[] {
   return knownProjects().map((k) => ({
     name: k.name, root: loadProject(k.root).home ?? k.root, type: typeOf(k.root),
     prefs: [loadPrefs("project", k.root), ...platformRoots(k.root).map((p) => loadPrefs("platform", p.root))].flat().filter(isActive).length,
-    platforms: platformRoots(k.root).map((p) => p.name), setUp: !loadProject(k.root).home && !!loadTokens(k.root),
+    platforms: platformRoots(k.root).map((p) => `${p.name}${typeOf(p.root) && typeOf(p.root) !== typeOf(k.root) ? ` (${typeOf(p.root)})` : ""}`),
+    setUp: !isProfile(k.root) && !!loadTokens(k.root), profile: isProfile(k.root),
   }));
 }

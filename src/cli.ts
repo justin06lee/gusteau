@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import pkg from "../package.json";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
 import { compileBrief } from "./core/brief";
 import { check, type Report } from "./core/check";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
-import { addRejection } from "./core/rejections";
-import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
+import { addRejection, effectiveRejections, forgetRejection, loadRejections } from "./core/rejections";
+import { demote, editPref, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
 import { existsSync as there } from "node:fs";
 import { resolve as abs, join as joined } from "node:path";
 import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, type Form } from "./core/project";
@@ -36,7 +37,7 @@ const USAGE = `gusteau: a taste layer for agents
                                      every project gusteau keeps taste for, by name
   gusteau like <project[:platform]> [--only tokens,prefs,rejections,decisions,where] [--keep | --drop]
                                      another project's whole taste, by name; --keep puts it in this project's brief
-  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--out <dir>] [--json]
+  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--me <your name,..>] [--out <dir>] [--json]
                                      every prompt you wrote to a coding agent, by project, ready to read taste out of
   gusteau platform add <name> [--dir <folder>] [--form web|desktop|mobile] [--code <folders>] [--force] | platform list
   gusteau kind [product|marketing|terminal]
@@ -54,8 +55,12 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
   gusteau replace <old id> <newer id>   retire a kept pref the user changed their mind about, for one already kept (the fix for a missed --replaces)
+  gusteau edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength ..] [--see ..] [--tags ..]
+                                        put a kept pref right: its wording, topic, reason; its evidence stays ("" takes a field away)
+  gusteau forget <id>                   take away a pref or rejection recorded by mistake
   gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|type|global] [--type <type>]
   gusteau prefs [--scope project|type|global] [--type <type>] [--all]
+  gusteau rejections [--scope project|type|global] [--type <type>]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
   gusteau primer <name>
@@ -68,7 +73,7 @@ const USAGE = `gusteau: a taste layer for agents
   is kept in gusteau's home until it is.
 `;
 
-const { values: o, positionals } = parseArgs({
+const OPTIONS = {
   allowPositionals: true,
   options: {
     root: { type: "string" }, tokens: { type: "string" }, json: { type: "boolean" }, limit: { type: "string" },
@@ -83,10 +88,16 @@ const { values: o, positionals } = parseArgs({
     platform: { type: "string" }, platforms: { type: "string" }, form: { type: "string" }, code: { type: "string" },
     project: { type: "string" }, type: { type: "string" }, like: { type: "string" }, only: { type: "string" }, keep: { type: "boolean" }, drop: { type: "boolean" },
     is: { type: "string" }, words: { type: "string" }, at: { type: "string" }, see: { type: "string" }, prune: { type: "boolean" },
-    new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" },
-    help: { type: "boolean", short: "h" },
+    new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" }, me: { type: "string" },
+    help: { type: "boolean", short: "h" }, version: { type: "boolean", short: "v" },
   },
-});
+} as const;
+// an option gusteau doesn't have is said plainly, not thrown as a stack
+const { values: o, positionals } = (() => {
+  try { return parseArgs(OPTIONS); }
+  catch (e) { console.error(`${(e as Error).message.split(". To specify")[0]}. gusteau help lists the commands and their options.`); return process.exit(2); }
+})();
+if (o.version || positionals[0] === "version") { console.log(pkg.version); process.exit(0); }
 const [cmd, ...args] = positionals;
 const list = (s?: string) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : undefined);
 const fail = (msg: string): never => (console.error(msg), process.exit(2));
@@ -183,7 +194,7 @@ switch (cmd) {
     const all = listProjects();
     if (o.json) { console.log(JSON.stringify(all, null, 2)); break; }
     for (const p of all.sort((a, b) => a.name.localeCompare(b.name)))
-      console.log(`${p.name.padEnd(22)} ${(p.type ?? "-").padEnd(10)} ${String(p.prefs).padStart(3)} prefs${p.platforms.length ? `  platforms: ${p.platforms.join(", ")}` : ""}${p.setUp ? "" : "  (not set up; taste kept in gusteau's home)"}  ${p.root}`);
+      console.log(`${p.name.padEnd(22)} ${(p.type ?? "-").padEnd(10)} ${String(p.prefs).padStart(3)} prefs${p.platforms.length ? `  platforms: ${p.platforms.join(", ")}` : ""}${p.profile ? "  (taste kept in gusteau's home)" : p.setUp ? "" : "  (no tokens yet)"}  ${p.root}`);
     break;
   }
   case "like": {
@@ -199,7 +210,7 @@ switch (cmd) {
   }
   case "mine": {
     const since = o.new ? lastMined() ?? undefined : o.since;
-    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined });
+    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined, me: list(o.me) });
     if (o.json) { console.log(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); break; }
     if (!r.read) { console.log(`no prompts found${since ? ` since ${since}` : ""}: looked for ${sources().join(", ") || "Claude Code, Codex, Grok, OpenCode and Gemini CLI transcripts, and found none"}`); break; }
     console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : " about look and feel"}`);
@@ -271,6 +282,37 @@ switch (cmd) {
   case "prefs": {
     for (const scope of (o.scope ? [o.scope] : ["global", "type", "project", ...(platformOf(root) ? ["platform"] : [])]) as Scope[])
       for (const p of loadPrefs(scope, root, scope === "type" ? o.type : undefined).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
+    break;
+  }
+  case "rejections": {
+    const rs = o.scope ? loadRejections(o.scope as "global", root, o.scope === "type" ? o.type : undefined) : effectiveRejections(root);
+    for (const r of rs) console.log(`${r.id}  ${r.scope === "type" ? `type ${r.type}` : r.scope}${r.when ? `, ${r.when}` : ""}  ${r.tried}${r.instead ? `  → ${r.instead}` : ""}`);
+    break;
+  }
+  case "edit": {
+    const id = args[0] ?? fail("edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength hard|strong|lean] [--see ..] [--tags ..]");
+    if (o.strength && !["hard", "strong", "lean"].includes(o.strength)) fail("--strength is hard, strong or lean");
+    const many = (s?: string) => (s === undefined ? undefined : list(s) ?? []);
+    const change = { says: o.says, topic: o.topic, why: o.why, instead: o.instead, strength: o.strength as Strength | undefined, see: many(o.see), tags: many(o.tags) };
+    if (Object.values(change).every((v) => v === undefined)) fail("edit changes something: --says, --topic, --why, --instead, --strength, --see or --tags");
+    try {
+      const r = editPref(id, change, root);
+      if (o.json) { console.log(JSON.stringify(r, null, 2)); break; }
+      console.log(prefLine(r.pref));
+      for (const p of r.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
+      for (const p of r.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
+    } catch (e) { fail((e as Error).message); }
+    break;
+  }
+  case "forget": {
+    const id = args[0] ?? fail("forget <id>: a pref (gusteau prefs) or a rejection (gusteau rejections)");
+    try {
+      const rej = id.startsWith("r-") ? forgetRejection(id, root) : null;
+      if (rej) { console.log(`forgot ${rej.id}: ${rej.tried}`); break; }
+      const r = forgetPref(id, root);
+      console.log(`forgot ${r.pref.id}: ${r.pref.says}`);
+      for (const p of r.restored) console.log(`  back in the brief: ${p.id} "${p.says}" (it had been replaced by ${id})`);
+    } catch (e) { fail((e as Error).message); }
     break;
   }
   case "replace": {

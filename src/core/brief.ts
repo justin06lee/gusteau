@@ -30,6 +30,20 @@ export function summarizeTokens(t: Tokens): string {
 }
 
 const prefLine = (p: Pref) => `- ${p.says}${p.why ? ` (${p.why})` : ""}${p.strength === "hard" ? " [hard]" : ""}${p.see?.length ? `; see ${p.see.join(", ")}` : ""}`;
+/**
+ * A list of prefs as lines. Once there are too many to hold in mind as one list, they are set out by what they
+ * are about (the first part of each topic: motion, layout, work…), strongest area first; an area with a single
+ * pref, and prefs with no topic, go together at the end.
+ */
+export function tasteLines(prefs: Pref[]): string[] {
+  if (prefs.length < 12) return prefs.map(prefLine);
+  const areas = new Map<string, Pref[]>();
+  for (const p of prefs) { const a = p.topic?.split(".")[0] ?? ""; areas.set(a, [...(areas.get(a) ?? []), p]); }
+  const named = [...areas].filter(([a, ps]) => a && ps.length > 1);
+  const rest = [...areas].filter(([a, ps]) => !a || ps.length < 2).flatMap(([, ps]) => ps);
+  return [...named.flatMap(([a, ps]) => [`### ${a}`, ...ps.map(prefLine)]), ...(rest.length ? [...(named.length ? ["### and"] : []), ...rest.map(prefLine)] : [])];
+}
+
 const rejectionLine = (r: Rejection) =>
   `- ${r.tried}${r.said ? `: "${r.said}"` : ""}${r.instead ? `. Went with: ${r.instead}` : ""}${r.when ? ` (${r.when})` : ""}`;
 
@@ -96,17 +110,17 @@ export function compileBrief(root = process.cwd(), opts: { like?: string[] } = {
     `Kind: ${kind}. ${KIND_NOTES[kind]}`,
     ...(platform && form ? [`Platform: ${platform}. ${FORM_NOTES[form]}${others.length ? ` The product also ships as ${others.map((p) => p.name).join(", ")}; each platform has its own tokens and design sheet.` : ""}`] : []),
   ]);
-  add("Taste", global.map(prefLine));
-  if (type) add(`For every ${type}`, ofType.map(prefLine));
+  add("Taste", tasteLines(global));
+  if (type) add(`For every ${type}`, tasteLines(ofType));
   const here = [
     ...(tokens ? [`- Tokens in ${platform ? "this platform's " : ""}.gusteau/tokens.json: ${summarize(tokens, kind)}. Every ${kind === "terminal" ? "color" : "size, color and duration"} comes from there.`] : []),
     ...(sheetAudit.pieces.length && sheet ? [`- The design sheet (${sheet}) shows ${coverageLine(sheetAudit)}.${sheetAudit.missing.length ? " `gusteau sheet audit` lists the rest; put each on it." : ""}`] : []),
     ...(changed.length ? [`- Changed since the user approved them: ${changed.map((c) => c.name).join(", ")}. \`gusteau review\` has what changed.`] : []),
   ];
-  const shared = [...project.map(prefLine), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
+  const shared = [...tasteLines(project), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
   if (platform) {
     add("This product, on every platform", shared);
-    add(`This platform: ${platform}`, [...own.map(prefLine), ...here]);
+    add(`This platform: ${platform}`, [...tasteLines(own), ...here]);
   } else add("This project", [...shared, ...here]);
   if (!platform && platforms.length)
     add("Platforms", [
