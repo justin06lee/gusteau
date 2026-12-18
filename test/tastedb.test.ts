@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { compileBrief } from "../src/core/brief";
 import { initProject } from "../src/core/init";
 import { keepLike, listProjects, tasteOf } from "../src/core/like";
-import { cleanPrompt, collect, designScore, mine, projectOf } from "../src/core/mine";
+import { cleanPrompt, collect, designScore, mine, projectOf, relayed } from "../src/core/mine";
 import { effectivePrefs, loadPrefs, observe } from "../src/core/prefs";
 import { findProject, loadProject, profileRoot, projectByName } from "../src/core/project";
 import { addRejection, effectiveRejections } from "../src/core/rejections";
@@ -152,6 +152,27 @@ describe("mine: the user's prompts from every agent's transcripts", () => {
     expect(cleanPrompt(`<ruri:message from="x">hello</ruri:message>`)).toBe("");
   });
 
+  test("an agent's own notes to itself aren't the user's words", () => {
+    // a note an agent left for its next session, and the harness's order to carry on from it
+    expect(cleanPrompt(`<handoff-note>\nWHO: Sam asked for a glass sidebar.\n</handoff-note>\n\nCarry on from where it leaves off, now — nobody else will tell you to.`)).toBe("");
+    // a block that quotes other blocks goes whole; what the user typed after it stays
+    expect(cleanPrompt(`<while-you-were-away>\nexchange 3: <system-reminder>x</system-reminder> the fonts changed\n</while-you-were-away>\nmake the corners rounder`)).toBe("make the corners rounder");
+    expect(cleanPrompt(`<relevant>\nearlier: <handoff-note>glass everywhere</handoff-note>\n</relevant>\nnah, no glass`)).toBe("nah, no glass");
+    expect(cleanPrompt(`↩ Back to what you were doing: the sidebar\nthe sidebar is too wide`)).toBe("the sidebar is too wide");
+    // HTML the user pasted is theirs
+    expect(cleanPrompt(`<div class="card">hi</div> make this card flat`)).toBe(`<div class="card">hi</div> make this card flat`);
+  });
+
+  test("a prompt written by another agent is marked, not taken for the user's", () => {
+    expect(relayed("(otto, for Sam) New work: make the settings page glass")).toBe(true);
+    expect(relayed("New round from Sam: he wants the sidebar floating", ["Sam"])).toBe(true);
+    expect(relayed("put it in /Users/Sam/code and sign as Sam.dev", ["Sam"])).toBe(false);
+    expect(relayed("make the sidebar float")).toBe(false);
+    // set out like a report: a table, bold labels
+    expect(relayed("Done.\n\n| Platform | Items |\n|---|---|\n| web | 60 |")).toBe(true);
+    expect(relayed("**What shows** x\n**What changed** y\n**Not checked** z")).toBe(true);
+  });
+
   test("what is about look and feel", () => {
     expect(designScore("the padding is way too big, tighten it")).toBe(2);
     expect(designScore("make the title sit on the left of the header row")).toBe(1);
@@ -210,5 +231,14 @@ describe("mine: the user's prompts from every agent's transcripts", () => {
     expect(readFileSync(join(out, "index.md"), "utf8")).toContain("- [ ] atlas: 5 prompts");
     expect(readFileSync(join(out, "prompts.jsonl"), "utf8").trim().split("\n")).toHaveLength(7);
     expect(JSON.parse(readFileSync(join(out, "state.json"), "utf8")).through).toBe("2026-12-03");
+  });
+
+  test("the user's name, given once, marks what speaks of them and is remembered", () => {
+    const h = home();
+    put(h, { ".claude/projects/-work-atlas/s3.jsonl": JSON.stringify({ type: "user", message: { role: "user", content: "From Sam: the header font should be bolder" }, timestamp: "2026-12-04T10:00:00Z", cwd: "/work/github.com/me/atlas", sessionId: "s3" }) });
+    const out = join(tmp(), "mine");
+    mine({ home: h, out, me: ["Sam"] });
+    expect(readFileSync(join(out, "atlas.md"), "utf8")).toContain("(relayed) From Sam: the header font should be bolder");
+    expect(mine({ home: h, out }).prompts.filter((p) => p.relayed)).toHaveLength(1);
   });
 });

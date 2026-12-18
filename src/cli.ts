@@ -36,7 +36,7 @@ const USAGE = `gusteau: a taste layer for agents
                                      every project gusteau keeps taste for, by name
   gusteau like <project[:platform]> [--only tokens,prefs,rejections,decisions,where] [--keep | --drop]
                                      another project's whole taste, by name; --keep puts it in this project's brief
-  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--out <dir>] [--json]
+  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--me <your name,..>] [--out <dir>] [--json]
                                      every prompt you wrote to a coding agent, by project, ready to read taste out of
   gusteau platform add <name> [--dir <folder>] [--form web|desktop|mobile] [--code <folders>] [--force] | platform list
   gusteau kind [product|marketing|terminal]
@@ -83,7 +83,7 @@ const { values: o, positionals } = parseArgs({
     platform: { type: "string" }, platforms: { type: "string" }, form: { type: "string" }, code: { type: "string" },
     project: { type: "string" }, type: { type: "string" }, like: { type: "string" }, only: { type: "string" }, keep: { type: "boolean" }, drop: { type: "boolean" },
     is: { type: "string" }, words: { type: "string" }, at: { type: "string" }, see: { type: "string" }, prune: { type: "boolean" },
-    new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" },
+    new: { type: "boolean" }, since: { type: "string" }, projects: { type: "string" }, temp: { type: "boolean" }, cut: { type: "string" }, me: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -199,7 +199,7 @@ switch (cmd) {
   }
   case "mine": {
     const since = o.new ? lastMined() ?? undefined : o.since;
-    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined });
+    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined, me: list(o.me) });
     if (o.json) { console.log(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); break; }
     if (!r.read) { console.log(`no prompts found${since ? ` since ${since}` : ""}: looked for ${sources().join(", ") || "Claude Code, Codex, Grok, OpenCode and Gemini CLI transcripts, and found none"}`); break; }
     console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : " about look and feel"}`);
