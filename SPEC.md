@@ -60,6 +60,7 @@ evidence:                     # each time the user showed it
 status: active | superseded | demoted
 replacedBy: p-…               # when superseded by a change of mind
 from: [bakery, atlas]   # the projects whose agreement promoted it
+was: [Ghost buttons]    # earlier wordings, after `edit --says`: still the same pref
 ```
 
 Strength follows the evidence: support is one per entry, less one per
@@ -73,7 +74,8 @@ was turned down, becomes global (`source: promoted`) on its own. A global pref
 that 2+ projects went against (evidence `against`, or a project pref that
 `overrides` it) is demoted. A demoted pref stays down until `promote`. What the
 user says as general ("in general", "every project", "from now on") is recorded
-global at once.
+global at once: the words are looked for in the quote, and in `says` only when
+no quote was kept.
 
 Both carry an optional `kinds: [product, marketing, terminal]`; left out, they
 apply to every kind.
@@ -134,6 +136,15 @@ more types' own prefs moves to global. A product's platforms count as one
 product; a platform with its own type counts for that type. Type or global
 taste with evidence against from two or more projects is demoted.
 
+A product is a registered folder that is not a temp folder, a git worktree, a
+platform of another product, or the folder gusteau's home sits in. A folder
+registered before it became a platform counts as its product.
+
+A promoted pref (`source: promoted`) keeps up: each time promotion runs, the
+evidence its group's prefs hold that it doesn't is added, `from` gains new
+holders, and strength is derived again. A pref stated at type or global scope
+is left as stated.
+
 ## Mining
 
 `mine` reads the user's prompts from agent transcripts under the home
@@ -144,14 +155,20 @@ with no tool result, not sidechain or meta; plus `$CLAUDE_CONFIG_DIR`), Codex
 OpenCode (its SQLite store), Gemini CLI (`~/.gemini/tmp/*/logs.json`) and ruri
 (`~/.config/ruri/turns/<chat>/*.md`, the `## User` section). Each prompt is
 cleaned of harness blocks (`<system-reminder>`, `<x:y>` tags, command
-echoes), dropped when it is another agent's message, a bare slash command, or
-said in a temp folder, and kept once per project. The project is the
+echoes, any leading block whose tag has a dash or underscore, such as
+`<handoff-note>`, and a harness's own restart and carry-on lines), dropped
+when it is another agent's message, a bare slash command, or said in a temp
+folder, and kept once per project. A prompt is `relayed` (written by another
+agent for the user) when it opens `(name, for name)`, has a table, three or
+more bold labels or six or more code spans, or contains one of the user's
+names (`--me`, kept in `state.json`) outside a path, handle or address. The project is the
 repository the folder is in (a worktree counts as its repository; a folder
 that is gone is named from its path). A prompt scores 2 when it uses a design
 word, 1 when it uses three or more layout words; scored prompts are kept, with
 unscored neighbours in the same session up to 400 characters (marked `near`).
 It writes `<home>/mine/<project>.md`, `index.md`, `prompts.jsonl` and
-`state.json` (`through`: the last day read, where `--new` starts).
+`state.json` (`through`: the last day read, where `--new` starts; `me`; `files`:
+what this run wrote, which the next run removes first).
 
 ## Commands
 
@@ -187,8 +204,19 @@ It writes `<home>/mine/<project>.md`, `index.md`, `prompts.jsonl` and
   `--quote`, `--topic`; `--supports`, `--against`, `--replaces <id>`), prints
   similar prefs, and reports what became or stopped being global. `--from-project`
   reads DECISIONS.md (and review items with verdict `reject`).
-- `prefs` lists kept taste; `candidates` lists groups held back from global;
-  `promote <id>` and `demote <id>` move taste by hand.
+- `prefs` lists kept taste; `rejections` lists what was turned down;
+  `candidates` lists groups held back from global; `promote <id>` and
+  `demote <id>` move taste by hand.
+- `edit <id>` changes a kept pref's `--says`, `--topic`, `--why`, `--instead`,
+  `--strength`, `--see`, `--tags` in place (an empty value removes the field),
+  keeps its evidence, adds the old wording to `was`, and runs promotion.
+  `forget <id>` deletes a pref (reactivating prefs it superseded, clearing
+  `overrides` that point at it) or a rejection (`r-…`); it refuses an active
+  promoted pref that two or more products still hold.
+- `--version` prints the version. An unknown option exits 2 with one line.
+- `brief` sets a taste list of twelve or more prefs under `### <topic area>`
+  headings (the part of the topic before the dot), areas with one pref and
+  prefs with no topic under `### and`.
 - `sheet init [--stack next|vite|react-bun|html|swiftui] [--dir <folder>]` writes the
   design sheet as the app's own page, for the stack `package.json` names
   (Next: `src/design/Design.tsx`, a dev-only `app/design/page.tsx` and

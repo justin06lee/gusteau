@@ -6,10 +6,10 @@ import { compileBrief } from "../src/core/brief";
 import { initProject } from "../src/core/init";
 import { keepLike, listProjects, tasteOf } from "../src/core/like";
 import { cleanPrompt, collect, designScore, mine, projectOf, relayed } from "../src/core/mine";
-import { effectivePrefs, loadPrefs, observe } from "../src/core/prefs";
+import { editPref, effectivePrefs, forgetPref, loadPrefs, observe } from "../src/core/prefs";
 import { findProject, knownProjects, loadProject, profileRoot, projectByName, pruneProjects, register } from "../src/core/project";
 import { addPlatform } from "../src/core/platform";
-import { addRejection, effectiveRejections } from "../src/core/rejections";
+import { addRejection, effectiveRejections, forgetRejection, loadRejections } from "../src/core/rejections";
 import { loadTokens } from "../src/core/tokens";
 import { loadTypes, saveType, setType, typeFrom, typeOf } from "../src/core/types";
 
@@ -115,6 +115,63 @@ describe("types: what the user is making", () => {
     expect(brief).toContain("### layout\n- layout 0");
     // a single pref of its area and one with no topic come together at the end
     expect(brief).toMatch(/### and\n- one about copy\n- no topic at all/);
+  });
+
+  test("where taste holds is read from what the user said, not from how it was written down", () => {
+    const a = project("atlas", "app");
+    // the wording says "everywhere", their words don't: it is this project's
+    expect(observe({ says: "The accent shows everywhere a thing is chosen", quote: "use the blue for the selected row too" }, a).pref.scope).toBe("project");
+    expect(observe({ says: "Corners are round", quote: "round corners, in every project from now on" }, a).pref.scope).toBe("global");
+    // no quote kept: the wording is all there is
+    expect(observe({ says: "No drop shadows, in general" }, a).pref.scope).toBe("global");
+  });
+
+  test("edit puts a kept pref right and keeps its evidence; a reworded one still counts the old wording", () => {
+    const [a, b, c] = [project("atlas", "app"), project("quill", "app"), project("ferry", "app")];
+    const p = observe({ says: "Atlas's rows are 28px", quote: "shorter rows", why: "carried over" }, a).pref;
+    const e = editPref(p.id, { says: "Rows are short", topic: "rows.short", why: "", see: ["atlas:src/Row.tsx"] }, a).pref;
+    expect(e).toMatchObject({ id: p.id, says: "Rows are short", topic: "rows.short", was: ["Atlas's rows are 28px"], see: ["atlas:src/Row.tsx"] });
+    expect(e.why).toBeUndefined();
+    expect(e.evidence).toEqual(p.evidence);
+    // said the old way again: the same pref, not a second one
+    expect(observe({ says: "Atlas's rows are 28px", quote: "still too tall" }, a).pref.id).toBe(p.id);
+    expect(loadPrefs("project", a)).toHaveLength(1);
+    // a topic another project uses moves it up, as recording it would have
+    const q = observe({ says: "Short rows please", quote: "tighter" }, b).pref;
+    expect(loadPrefs("type", a)).toEqual([]);
+    const up = editPref(q.id, { topic: "rows.short" }, b).promoted;
+    expect(up.map((x) => [x.scope, x.type, x.from])).toEqual([["type", "app", ["atlas", "quill"]]]);
+    // taste that moved up, reworded to hold for the type: no second copy is made when its projects speak again
+    editPref(up[0]!.id, { says: "Rows are short: lists read as lists, not cards" }, a);
+    observe({ says: "Short rows", topic: "rows.short", quote: "way too tall" }, c);
+    const kept = loadPrefs("type", a);
+    expect(kept.map((x) => x.says)).toEqual(["Rows are short: lists read as lists, not cards"]);
+    expect(kept[0]!.from).toEqual(["atlas", "quill", "ferry"]);
+    expect(() => editPref(p.id, { says: " " }, a)).toThrow(/forget/);
+    expect(() => editPref("p-nope", { says: "x" }, a)).toThrow(/no pref p-nope/);
+  });
+
+  test("forget takes a mistake away and brings back what it had replaced", () => {
+    const [a, b] = [project("atlas", "app"), project("quill", "app")];
+    const old = observe({ says: "Text is 13px", topic: "type.body" }, a).pref;
+    const wrong = observe({ says: "Text is 11px", topic: "type.body", replaces: old.id }, a).pref;
+    expect(effectivePrefs(a).project.map((p) => p.says)).toEqual(["Text is 11px"]);
+    const r = forgetPref(wrong.id, a);
+    expect(r.restored.map((p) => p.id)).toEqual([old.id]);
+    expect(effectivePrefs(a).project.map((p) => p.says)).toEqual(["Text is 13px"]);
+    expect(loadPrefs("project", a)).toHaveLength(1);
+    // taste that moved up from projects that still hold it would only move up again
+    observe({ says: "Text is 13px", topic: "type.body" }, b);
+    const up = loadPrefs("type", a)[0]!;
+    expect(() => forgetPref(up.id, a)).toThrow(/atlas, quill still hold .* demote/);
+    forgetPref(loadPrefs("project", b)[0]!.id, b);
+    expect(forgetPref(up.id, a).pref.id).toBe(up.id);
+    expect(loadPrefs("type", a)).toEqual([]);
+    // a rejection, too
+    const rej = addRejection({ tried: "a sparkle icon", scope: "global" }, a);
+    expect(forgetRejection(rej.id, a)?.tried).toBe("a sparkle icon");
+    expect(loadRejections("global")).toEqual([]);
+    expect(forgetRejection("r-nope", a)).toBeNull();
   });
 
   test("evidence keeps the day it was said and where it is done right", () => {

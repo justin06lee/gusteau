@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { appliesTo, loadKind, type Kind } from "./kind";
 import { platformOf, productRoot } from "./project";
@@ -32,6 +33,26 @@ export function addRejection(r: Omit<Rejection, "id"> & { id?: string }, root?: 
   writeYaml(f, [...all, rej]);
   return rej;
 }
+
+/** Take a rejection away for good: one recorded by mistake. Looked for here, in this project's type, in every type and globally. */
+export function forgetRejection(id: string, root?: string): Rejection | null {
+  const types = readdirTypes();
+  const places: [Rejection["scope"], string | undefined][] = [["platform", undefined], ["project", undefined], ["type", undefined], ["global", undefined], ...types.map((t) => ["type", t] as [Rejection["scope"], string])];
+  for (const [scope, type] of places) {
+    const f = path(scope, root, type);
+    if (!f) continue;
+    const all = readYaml<Rejection[]>(f, []);
+    const hit = all.find((r) => r.id === id);
+    if (!hit) continue;
+    writeYaml(f, all.filter((r) => r.id !== id));
+    return hit;
+  }
+  return null;
+}
+const readdirTypes = (): string[] => {
+  const dir = join(globalHome(), "types");
+  return existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) : [];
+};
 
 /** This platform's rejections, then the product's, then its type's, then the global ones, for this kind of project. */
 export function effectiveRejections(root?: string, kind: Kind = loadKind(root)): Rejection[] {

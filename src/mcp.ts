@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import pkg from "../package.json";
 import { compileBrief } from "./core/brief";
 import { check } from "./core/check";
 import { exportTokens } from "./core/export";
@@ -8,7 +9,7 @@ import { taste } from "./core/taste";
 import { loadTokens } from "./core/tokens";
 import { initProject } from "./core/init";
 import { KINDS } from "./core/kind";
-import { demote, isActive, loadPrefs, observe, promote, replacePref } from "./core/prefs";
+import { demote, editPref, forgetPref, isActive, loadPrefs, observe, promote, replacePref } from "./core/prefs";
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, STACKS } from "./core/sheet";
 import { addPlatform } from "./core/platform";
@@ -17,7 +18,7 @@ import { keepLike, listProjects, PARTS, tasteOf } from "./core/like";
 import { mine } from "./core/mine";
 import { loadTypes, saveType, setType, typeOf } from "./core/types";
 import { audit, formatAudit } from "./core/audit";
-import { addRejection } from "./core/rejections";
+import { addRejection, forgetRejection } from "./core/rejections";
 import { primer } from "./core/primers";
 import { lookupRef, refTemplate, saveRef } from "./core/refs";
 
@@ -29,7 +30,7 @@ const at = (a: { root?: string; platform?: string; project?: string }) => resolv
 const project = z.string().optional().describe("A project by the name the user calls it, from anywhere; taste for one gusteau isn't set up in is kept in gusteau's home");
 
 export function server(): McpServer {
-  const s = new McpServer({ name: "gusteau", version: "0.7.0" });
+  const s = new McpServer({ name: "gusteau", version: pkg.version });
 
   s.registerTool("brief", { description: "The design brief for this project: the user's taste, this project's prefs and tokens, what was turned down, and limits.", inputSchema: { root, platform, like: z.array(z.string()).optional().describe("Other projects of the user's to draw on this once, by name") } },
     async (a) => text(compileBrief(at(a), { like: a.like })));
@@ -49,7 +50,7 @@ export function server(): McpServer {
     async () => text(JSON.stringify(listProjects(), null, 2)));
   s.registerTool("like", { description: "Another of the user's projects' whole taste, by name (`atlas`, or one platform: `atlas:desktop`): what it is, its tokens, what the user said of it, what they turned down, and where its code and design sheet are. Use when the user says \"like <project>\". `keep` puts it in this project's brief from now on.", inputSchema: { root, platform, ref: z.string(), only: z.array(z.enum(PARTS)).optional(), keep: z.boolean().optional() } },
     async (a) => { try { if (a.keep) keepLike(a.ref, at(a)); return text(tasteOf(a.ref, a.only) ?? `no project "${a.ref}"; known: ${listProjects().map((p) => p.name).join(", ")}`); } catch (e) { return text((e as Error).message); } });
-  s.registerTool("mine", { description: "Gather every prompt the user wrote to a coding agent on this machine (Claude Code, Codex, Grok, OpenCode, Gemini CLI), cleaned and grouped by project, into files to read their taste out of. Returns where the files are. Read them and record what they show with `learn` (project, at, quote).", inputSchema: { since: z.string().optional().describe("Only prompts from this day on, YYYY-MM-DD"), all: z.boolean().optional().describe("Every prompt, not only the ones about look and feel"), projects: z.array(z.string()).optional() } },
+  s.registerTool("mine", { description: "Gather every prompt the user wrote to a coding agent on this machine (Claude Code, Codex, Grok, OpenCode, Gemini CLI), cleaned and grouped by project, into files to read their taste out of. Returns where the files are. Read them and record what they show with `learn` (project, at, quote).", inputSchema: { since: z.string().optional().describe("Only prompts from this day on, YYYY-MM-DD"), all: z.boolean().optional().describe("Every prompt, not only the ones about look and feel"), projects: z.array(z.string()).optional(), me: z.array(z.string()).optional().describe("The user's own name or names: a prompt that speaks of them by name was written by another agent, and is marked (relayed). Remembered once given") } },
     async (a) => { const r = mine(a); return text(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); });
   s.registerTool("ref_lookup", { description: "The saved design sheet for a named company or product, or 'not found'.", inputSchema: { name: z.string() } },
     async (a) => text(lookupRef(a.name) ?? "not found"));
@@ -76,6 +77,10 @@ export function server(): McpServer {
   });
   s.registerTool("replace", { description: "A change of mind recorded after the fact: the kept pref `old` is replaced by the newer kept pref `next` and leaves the brief. Use it when `learn` was run without `replaces` and left a contradicted pref active.", inputSchema: { root, platform, old: z.string(), next: z.string() } },
     async (a) => { try { return text(JSON.stringify(replacePref(a.old, a.next, at(a)), null, 2)); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("edit", { description: "Put a kept pref right by id: its wording (`says`), `topic`, `why`, `instead`, `strength`, `see`. Its evidence stays, and a reworded pref still counts the projects that said it the old way. An empty string takes a field away. Use it to reword taste that moved up to a type or to global into a general statement, or to give a pref the topic other projects use.", inputSchema: { root, platform, project, id: z.string(), says: z.string().optional(), topic: z.string().optional(), why: z.string().optional(), instead: z.string().optional(), strength: z.enum(["hard", "strong", "lean"]).optional(), see: z.array(z.string()).optional(), tags: z.array(z.string()).optional() } },
+    async ({ root: r, platform: pl, project: pr, id, ...e }) => { try { return text(JSON.stringify(editPref(id, e, at({ root: r, platform: pl, project: pr })), null, 2)); } catch (e) { return text((e as Error).message); } });
+  s.registerTool("forget", { description: "Take away a pref or rejection recorded by mistake, by id. Not for a change of mind (that is `replace`, or `learn` with `replaces`), which keeps the history. What the forgotten pref had replaced comes back.", inputSchema: { root, platform, project, id: z.string() } },
+    async (a) => { try { const at_ = at(a); const rej = a.id.startsWith("r-") ? forgetRejection(a.id, at_) : null; return text(JSON.stringify(rej ? { rejection: rej } : forgetPref(a.id, at_), null, 2)); } catch (e) { return text((e as Error).message); } });
   s.registerTool("prefs", { description: "The taste kept for this project and globally, with strength and evidence.", inputSchema: { root, platform, all: z.boolean().optional().describe("Include superseded and demoted ones") } },
     async (a) => text(JSON.stringify((["global", "type", "project"] as const).flatMap((sc) => loadPrefs(sc, at(a)).filter((p) => a.all || isActive(p))), null, 2)));
   s.registerTool("demote", { description: "Take a pref out of the user's global taste (undo a promotion); projects keep their own.", inputSchema: { id: z.string() } },

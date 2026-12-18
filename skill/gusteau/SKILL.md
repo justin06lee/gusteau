@@ -268,11 +268,14 @@ back, `myc restore <slug>`. Notes are marked `[praise]` (thanks, nothing to do) 
      pass it when the new taste contradicts one already kept (green → muted, a
      0.14s fade → 0.22s), or the old one stays in the brief and the agent reads
      two orders. Look in `gusteau prefs` first. If `learn` prints `may conflict`
-     and it is a change of mind, run `gusteau replace <old id> <new id>`. Something
+     and it is a change of mind, run `gusteau replace <old id> <new id>`. A pref
+     you recorded wrongly (not one they changed their mind about) is put right
+     with `gusteau edit <id> --says "…"`, or taken away with `gusteau forget
+     <id>`: never edit the YAML by hand. Something
      tried and turned down ("nah, take the ring of text off") is
      `gusteau reject --tried "…" --said "<their words>" --instead "…"`.
    - **Taste said for everything** ("in general", "every project", "from now
-     on") is `--scope global`. Taste said for a type of thing ("on any
+     on", in their words, not yours) is `--scope global`. Taste said for a type of thing ("on any
      website", "harnesses should…") is `--scope type` (`--type <type>` when it
      isn't this project's type).
    - **Where it is done right.** When the user approves a piece, or points at

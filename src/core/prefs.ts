@@ -33,6 +33,8 @@ export type Pref = {
   type?: string;
   /** Where it is done right: files or sheet items to look at, as `project:path` or a path in this project. */
   see?: string[];
+  /** How it was worded before it was reworded (`edit`): the same taste said the old way is still this one. */
+  was?: string[];
 };
 
 /** Where a scope keeps its prefs. Outside a platform, platform taste is the project's. Type taste needs a type: the one named, else the folder's. */
@@ -73,14 +75,16 @@ const RANK: Record<Strength, number> = { hard: 3, strong: 2, lean: 1 };
 export const isActive = (p: Pref) => (p.status ?? "active") === "active";
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
 const keyOf = (p: Pick<Pref, "topic" | "says">) => (p.topic ? "topic:" + p.topic.toLowerCase().trim() : "says:" + norm(p.says));
-const same = (a: Pick<Pref, "topic" | "says">, b: Pick<Pref, "topic" | "says">) => keyOf(a) === keyOf(b) || norm(a.says) === norm(b.says);
+type Said = Pick<Pref, "topic" | "says"> & { was?: string[] };
+const same = (a: Said, b: Said) =>
+  keyOf(a) === keyOf(b) || norm(a.says) === norm(b.says) || !!a.was?.some((w) => norm(w) === norm(b.says)) || !!b.was?.some((w) => norm(w) === norm(a.says));
 
 /** How far the evidence backs a pref: one for each time, less one each time against. A pref with no evidence was stated once. */
 export const support = (p: Pref) => (p.evidence?.length ? p.evidence.reduce((n, e) => n + (e.against ? -1 : 1), 0) : 1);
 
 /** Words that mark a strong feeling, in the user's own quotes. */
 const STRONG = /\b(hate|never|always|must|horrend|sucks|no reason|at all|love)\b/i;
-/** Words that make a taste the user's everywhere, not this project's. */
+/** Words that make a taste the user's everywhere, not this project's. Looked for in what they said; in the wording only when no quote was kept. */
 const GENERAL = /\b(in general|every project|all projects|all my projects|everywhere|any project|from now on)\b/i;
 
 /** Strength follows the evidence: said twice (or strongly) is strong, four times is hard. Going against it brings it back down. */
@@ -211,6 +215,55 @@ export function replacePref(oldId: string, nextId: string, root = process.cwd())
   return { old, next: find(nextId, root)!.pref };
 }
 
+/** What `edit` can change of a kept pref. An empty string (or empty list) takes the field away. */
+export type Edit = { says?: string; topic?: string; why?: string; instead?: string; strength?: Strength; see?: string[]; tags?: string[] };
+
+/**
+ * Put a kept pref right, by id, wherever it is kept: its wording, topic, reason, alternative, strength, where to
+ * look. Its evidence stays. A reworded pref remembers its old wording, so the projects that said it the old way
+ * still count as holding it. A topic that now matches other projects' may move it up.
+ */
+export function editPref(id: string, e: Edit, root = process.cwd()): { pref: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] } {
+  if (e.says !== undefined && !e.says.trim()) throw new Error("a pref has to say something: gusteau forget <id> takes one away");
+  const pref = update(id, root, (p) => {
+    if (e.says !== undefined && norm(e.says) !== norm(p.says)) p.was = [...new Set([...(p.was ?? []), p.says])].filter((w) => norm(w) !== norm(e.says!));
+    if (e.says !== undefined) p.says = e.says.trim();
+    if (p.was && !p.was.length) delete p.was;
+    for (const k of ["topic", "why", "instead"] as const) if (e[k] !== undefined) { if (e[k]!.trim()) p[k] = e[k]!.trim(); else delete p[k]; }
+    for (const k of ["see", "tags"] as const) if (e[k] !== undefined) { if (e[k]!.length) p[k] = e[k]; else delete p[k]; }
+    if (e.strength) p.strength = e.strength;
+  });
+  const shared = pref.scope === "platform" ? autoShare(root) : [];
+  return { pref, shared, ...autoPromote() };
+}
+
+/**
+ * Take a pref away for good: one recorded by mistake. What it had replaced comes back. Taste that moved up from
+ * projects that still hold it would only move up again, so that one is demoted instead, or forgotten there first.
+ */
+export function forgetPref(id: string, root = process.cwd()): { pref: Pref; restored: Pref[] } {
+  const hit = find(id, root);
+  if (!hit) throw new Error(`no pref ${id}`);
+  const { pref } = hit;
+  if (pref.source === "promoted" && isActive(pref)) {
+    const held = groups().find((g) => g.projects.length >= 2 && !g.against.length && g.prefs.some((x) => same(x, pref)));
+    if (held) throw new Error(`${held.projects.map(nameOf).join(", ")} still hold ${id}, so it would move up again: gusteau demote ${id} keeps it out, or forget it in those projects first`);
+  }
+  savePrefs(hit.scope, hit.all.filter((p) => p.id !== id), root, hit.type);
+  const restored: Pref[] = [];
+  const places: [Scope, string | undefined][] = [...scopesOf(root).map((sc) => [sc, undefined] as [Scope, undefined]), ...tastedTypes().filter((t) => t !== typeOf(root)).map((t) => ["type", t] as [Scope, string])];
+  for (const [scope, type] of places) {
+    const all = loadPrefs(scope, root, type);
+    let changed = false;
+    for (const p of all) {
+      if (p.replacedBy === id) { p.status = "active"; delete p.replacedBy; restored.push(p); changed = true; }
+      if (p.overrides === id) { delete p.overrides; changed = true; }
+    }
+    if (changed) savePrefs(scope, all, root, type);
+  }
+  return { pref, restored };
+}
+
 /** Record what the user showed of their taste, as it comes in, and promote or demote what the evidence across projects now says. */
 export function observe(o: Observation, root = process.cwd()): Learned {
   register(root);
@@ -225,7 +278,7 @@ export function observe(o: Observation, root = process.cwd()): Learned {
       if (o.against && p.scope !== "global" && support(p) <= 0) p.status = "superseded";
     });
   } else {
-    const scope: Scope = o.scope ?? (o.type ? "type" : GENERAL.test(`${o.quote ?? ""} ${o.says}`) ? "global" : platformOf(root) ? "platform" : "project");
+    const scope: Scope = o.scope ?? (o.type ? "type" : GENERAL.test(o.quote || o.says) ? "global" : platformOf(root) ? "platform" : "project");
     const type = scope === "type" ? slugify(o.type ?? typeOf(root) ?? "") : undefined;
     if (scope === "type" && !type) throw new Error("type taste needs a type: say what this project is (gusteau type set <name>), or pass --type");
     const old = o.replaces ? find(o.replaces, root)?.pref : undefined;

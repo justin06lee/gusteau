@@ -16,6 +16,7 @@ prompts. Go project by project, biggest first, and finish each before the next.
 gusteau mine                 # every prompt about look and feel, a file per project, in ~/.gusteau/mine/
 gusteau mine --new           # only what was said since the last run
 gusteau mine --all           # every prompt, when the filtered ones lack context
+gusteau mine --me <name,handle>   # what the user is called; remembered for later runs
 ```
 
 It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini
@@ -24,9 +25,21 @@ taken off, and names each prompt's project from the folder it was said in.
 `index.md` lists the projects with a box to tick as you finish each.
 Everything stays on this machine. Never copy these files into a repo.
 
+Agents write prompts too: a note to themselves after a compaction, a message
+passed on from another chat. `mine` takes the notes off, and marks a prompt
+another agent wrote `(relayed)`: one that opens "(name, for name)", is set out
+like a report, or speaks of the user by name. Pass `--me` with the names the
+user goes by, so those are caught. A relayed prompt counts only where it
+quotes the user.
+
+A later `gusteau mine` writes the folder again, ticks and all. Finish the read
+before running it again, and use `--new` after that.
+
 ## 2. Say what each project is
 
-Before reading, set up the list of projects and types:
+Before recording anything, set up the list of projects and types. It has to
+come first: which type a project is decides where its taste moves up to, and
+a project with no type sends everything to global.
 
 ```sh
 gusteau types                                            # the user's types of thing they make
@@ -41,7 +54,11 @@ platforms are different types (a website beside a desktop app) gets a type per
 platform: `gusteau type set <type> --project <name> --platform <platform>`.
 A project gusteau isn't set up in gets a profile in gusteau's home, and its
 taste moves in when it is set up. Skip folders that aren't projects (scratch
-runs, the home folder, tests).
+runs, the home folder, tests). A folder that is one platform of a product
+(its website, its desktop app) is that product's platform, not a project of
+its own: `gusteau platform add <name> --dir <folder>` in the product, or its
+taste counts as a second project agreeing with the first. `gusteau projects`
+shows the list; `gusteau projects --prune` tidies it.
 
 ## 3. Read a project and record what it shows
 
@@ -60,7 +77,7 @@ for a note on the design sheet (`learning.md`):
   is done right when it is one of their own projects.
 
 ```sh
-gusteau learn --project <name> --says "<the taste, in their words>" --quote "<what they wrote>" \
+gusteau learn --project <name> --scope project --says "<the taste, in their words>" --quote "<what they wrote>" \
   --at <YYYY-MM-DD> --topic <area.idea> [--why "<their reason>"] [--see <project>:<file>]
 gusteau reject --project <name> --tried "<what was tried>" --said "<their words>" --instead "<what they chose>" --at <date>
 ```
@@ -82,6 +99,13 @@ Rules that keep it objective:
 - **One idea per pref,** with a `--topic` that names the idea, not the project
   (`surface.no-borders`, `motion.fade-not-pop`), so the same taste is found
   across projects.
+- **Name the scope.** Pass `--scope project` (or `platform`, with
+  `--platform`) on every pref you record here, and a wider one only when the
+  quote says so (section 4). Left out, gusteau reads the scope from the words.
+- **The same topic for the same idea.** Keep a list of the topics you have
+  used and reuse them across projects; that is what lets the same taste be
+  found in two of them. When you find you named one idea two ways, `gusteau
+  edit <id> --topic <the shared one>`.
 - **Specifics stay specific.** A color, a font, a named image belong to the
   project they were said in. "Orange on black" is one project's look, not taste
   for everything.
@@ -113,7 +137,11 @@ gusteau candidates                   # held in two projects, but something holds
 gusteau brief --project <name>       # what an agent building there will now read
 ```
 
-Read the global list as the user would. Anything there that is really one
+Read the global list and each type's as the user would. Taste that moved up
+carries the wording of the project it was said in ("the sidebar in atlas is
+glass"): reword it to hold for everything it now covers (`gusteau edit <id>
+--says "…"`); its evidence and its projects stay. A pref recorded by mistake
+is `gusteau forget <id>`. Anything there that is really one
 project's look goes back down (`gusteau demote <id>`). Anything that
 contradicts another is a change of mind you missed: `gusteau replace <old>
 <new>`. Then tell the user what you found: how many prompts were read, the

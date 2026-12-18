@@ -7,8 +7,8 @@ import { compileBrief } from "./core/brief";
 import { check, type Report } from "./core/check";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
-import { addRejection } from "./core/rejections";
-import { demote, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
+import { addRejection, effectiveRejections, forgetRejection, loadRejections } from "./core/rejections";
+import { demote, editPref, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
 import { existsSync as there } from "node:fs";
 import { resolve as abs, join as joined } from "node:path";
 import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, type Form } from "./core/project";
@@ -55,8 +55,12 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
   gusteau replace <old id> <newer id>   retire a kept pref the user changed their mind about, for one already kept (the fix for a missed --replaces)
+  gusteau edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength ..] [--see ..] [--tags ..]
+                                        put a kept pref right: its wording, topic, reason; its evidence stays ("" takes a field away)
+  gusteau forget <id>                   take away a pref or rejection recorded by mistake
   gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|type|global] [--type <type>]
   gusteau prefs [--scope project|type|global] [--type <type>] [--all]
+  gusteau rejections [--scope project|type|global] [--type <type>]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
   gusteau primer <name>
@@ -278,6 +282,37 @@ switch (cmd) {
   case "prefs": {
     for (const scope of (o.scope ? [o.scope] : ["global", "type", "project", ...(platformOf(root) ? ["platform"] : [])]) as Scope[])
       for (const p of loadPrefs(scope, root, scope === "type" ? o.type : undefined).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
+    break;
+  }
+  case "rejections": {
+    const rs = o.scope ? loadRejections(o.scope as "global", root, o.scope === "type" ? o.type : undefined) : effectiveRejections(root);
+    for (const r of rs) console.log(`${r.id}  ${r.scope === "type" ? `type ${r.type}` : r.scope}${r.when ? `, ${r.when}` : ""}  ${r.tried}${r.instead ? `  → ${r.instead}` : ""}`);
+    break;
+  }
+  case "edit": {
+    const id = args[0] ?? fail("edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength hard|strong|lean] [--see ..] [--tags ..]");
+    if (o.strength && !["hard", "strong", "lean"].includes(o.strength)) fail("--strength is hard, strong or lean");
+    const many = (s?: string) => (s === undefined ? undefined : list(s) ?? []);
+    const change = { says: o.says, topic: o.topic, why: o.why, instead: o.instead, strength: o.strength as Strength | undefined, see: many(o.see), tags: many(o.tags) };
+    if (Object.values(change).every((v) => v === undefined)) fail("edit changes something: --says, --topic, --why, --instead, --strength, --see or --tags");
+    try {
+      const r = editPref(id, change, root);
+      if (o.json) { console.log(JSON.stringify(r, null, 2)); break; }
+      console.log(prefLine(r.pref));
+      for (const p of r.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
+      for (const p of r.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
+    } catch (e) { fail((e as Error).message); }
+    break;
+  }
+  case "forget": {
+    const id = args[0] ?? fail("forget <id>: a pref (gusteau prefs) or a rejection (gusteau rejections)");
+    try {
+      const rej = id.startsWith("r-") ? forgetRejection(id, root) : null;
+      if (rej) { console.log(`forgot ${rej.id}: ${rej.tried}`); break; }
+      const r = forgetPref(id, root);
+      console.log(`forgot ${r.pref.id}: ${r.pref.says}`);
+      for (const p of r.restored) console.log(`  back in the brief: ${p.id} "${p.says}" (it had been replaced by ${id})`);
+    } catch (e) { fail((e as Error).message); }
     break;
   }
   case "replace": {
