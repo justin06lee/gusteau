@@ -103,6 +103,20 @@ describe("types: what the user is making", () => {
     expect(up().strength).toBe("hard");
   });
 
+  test("a long list of taste is set out by what it is about", () => {
+    const root = project("atlas", "app");
+    const say = (says: string, topic?: string) => observe({ says, topic, scope: "global" }, root);
+    for (let i = 0; i < 5; i++) say(`motion ${i}`, `motion.m${i}`);
+    for (let i = 0; i < 5; i++) say(`layout ${i}`, `layout.l${i}`);
+    expect(compileBrief(root)).not.toContain("### motion");
+    say("one about copy", "copy.terse"); say("no topic at all");
+    const brief = compileBrief(root);
+    expect(brief).toContain("### motion\n- motion 0");
+    expect(brief).toContain("### layout\n- layout 0");
+    // a single pref of its area and one with no topic come together at the end
+    expect(brief).toMatch(/### and\n- one about copy\n- no topic at all/);
+  });
+
   test("evidence keeps the day it was said and where it is done right", () => {
     const a = project("quill");
     const p = observe({ says: "Sidebars float", quote: "make the sidebar float", at: "2026-10-02", see: ["quill:src/Sidebar.tsx"] }, a).pref;
