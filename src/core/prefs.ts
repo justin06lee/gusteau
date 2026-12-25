@@ -5,6 +5,8 @@ import { knownProjects, platformOf, platformRoots, productRoot, projectName, reg
 import { addRejection, type Rejection } from "./rejections";
 import { globalHome, projectDir, readJson, readText, readYaml, shortId, slugify, writeYaml } from "./store";
 import { typeDir, typeOf } from "./types";
+import { loadMoments, momentNamed } from "./moments";
+import { sideOf, SIDES, type Elsewhere, type MomentTaste, type Side } from "./ux";
 
 export type Strength = "hard" | "strong" | "lean";
 /**
@@ -33,6 +35,12 @@ export type Pref = {
   type?: string;
   /** Where it is done right: files or sheet items to look at, as `project:path` or a path in this project. */
   see?: string[];
+  /** What it is about: how the thing works (`ux`), how it looks (`ui`), how to work with the user (`work`). Read from the topic when left out. */
+  side?: Side;
+  /** For a UX pref: the moment it is about (`wait`, `fail`, `undo`…). */
+  moment?: string;
+  /** For a UI pref: the behaviour it carries, by the UX pref's topic, or a whole moment by its name. */
+  serves?: string[];
   /** How it was worded before it was reworded (`edit`): the same taste said the old way is still this one. */
   was?: string[];
 };
@@ -140,8 +148,39 @@ export type Observation = {
   at?: string;
   /** Where it is done right: files or sheet items to look at. */
   see?: string[];
+  /** What it is about, the moment it belongs to, and (for a look) the behaviour it carries: see `Pref`. */
+  side?: Side; moment?: string; serves?: string[];
 };
 export type Learned = { pref: Pref; similar: Pref[]; conflicts: Pref[]; superseded?: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] };
+
+/**
+ * What a look serves, written so it holds in every project: a behaviour by its topic, a moment by its name. An id
+ * is turned into its pref's topic; a pref with none can't be found from another project, so it needs one first.
+ */
+function resolveServes(serves: string[], root?: string): string[] {
+  const moments = loadMoments();
+  return [...new Set(serves.map((s) => {
+    const m = momentNamed(s, moments);
+    if (m) return m.name;
+    if (!/^p-/.test(s)) return s.toLowerCase().trim();
+    const p = find(s, root)?.pref;
+    if (!p) throw new Error(`no pref ${s}`);
+    if (!p.topic) throw new Error(`${s} has no topic, so a look can't name it: gusteau edit ${s} --topic <area.idea>`);
+    return p.topic;
+  }))];
+}
+function momentFor(name: string): string {
+  const m = momentNamed(name);
+  if (!m) throw new Error(`no moment "${name}": they are ${loadMoments().map((x) => x.name).join(", ")}. Add one with gusteau moments add ${slugify(name)} --is "<what it is>"`);
+  return m.name;
+}
+/** Side, moment and links as given, checked against each other. */
+function about(o: { side?: Side; moment?: string; serves?: string[] }, root?: string): Pick<Pref, "side" | "moment" | "serves"> {
+  if (o.side && !SIDES.includes(o.side)) throw new Error(`side is one of ${SIDES.join(", ")}`);
+  if (o.moment && o.side && o.side !== "ux") throw new Error("a moment is for how something works (--side ux); a look names what it carries with --serves");
+  if (o.serves?.length && o.side === "ux") throw new Error("a look serves a behaviour: --serves goes on the look (--side ui), naming the behaviour's topic");
+  return defined({ side: o.side ?? (o.moment ? "ux" as const : o.serves?.length ? "ui" as const : undefined), moment: o.moment ? momentFor(o.moment) : undefined, serves: o.serves?.length ? resolveServes(o.serves, root) : undefined });
+}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
@@ -177,10 +216,14 @@ function overlap(a: string, b: string) {
   return [...A].filter((w) => B.has(w)).length / Math.max(1, Math.min(A.size, B.size));
 }
 
+type About = Pick<Pref, "says" | "topic" | "side" | "moment" | "serves"> & { id?: string };
+/** A behaviour and the look that carries it speak of the same thing without saying the same, or going against each other. */
+const linked = (a: About, b: About) => !!a.serves?.some((s) => s === b.topic || s === b.id) || !!b.serves?.some((s) => s === a.topic || s === a.id);
+
 /** Kept prefs that look like this one: the same topic, or most of the same words. */
-export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string; type?: string }, root?: string): Pref[] {
+export function similarPrefs(p: About & { type?: string }, root?: string): Pref[] {
   return [...scopesOf(root).flatMap((sc) => loadPrefs(sc, root)), ...(p.type && p.type !== typeOf(root) ? loadPrefs("type", root, p.type) : [])]
-    .filter((x) => isActive(x) && x.id !== p.id && ((p.topic && x.topic === p.topic) || overlap(x.says, p.says) >= 0.5))
+    .filter((x) => isActive(x) && x.id !== p.id && !linked(x, p) && ((p.topic && x.topic === p.topic) || overlap(x.says, p.says) >= 0.5))
     .slice(0, 5);
 }
 
@@ -188,11 +231,12 @@ export function similarPrefs(p: Pick<Pref, "says" | "topic"> & { id?: string; ty
  * Active prefs in the same scope a new one likely contradicts: the same topic, or the same subject (two or more
  * content words in common, a fifth of the shorter one's). Those are the ones a change of mind should have named with `replaces`.
  */
-export function conflictingPrefs(p: Pick<Pref, "says" | "topic" | "scope"> & { id?: string; type?: string }, root?: string): Pref[] {
+export function conflictingPrefs(p: About & Pick<Pref, "scope"> & { type?: string }, root?: string): Pref[] {
+  const moments = loadMoments(), side = sideOf(p, moments).side;
   const stems = (s: string) => new Set([...words(s)].map((w) => w.replace(/s$/, "")));
   const mine = stems(p.says);
   const shared = (x: Pref) => [...stems(x.says)].filter((w) => mine.has(w)).length;
-  return loadPrefs(p.scope, root, p.type).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id
+  return loadPrefs(p.scope, root, p.type).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id && !linked(x, p) && sideOf(x, moments).side === side
     && ((p.topic && x.topic === p.topic) || (shared(x) >= 2 && shared(x) / Math.max(1, Math.min(stems(x.says).size, mine.size)) >= 0.2)))
     .sort((x, y) => shared(y) - shared(x))
     .slice(0, 5);
@@ -216,7 +260,21 @@ export function replacePref(oldId: string, nextId: string, root = process.cwd())
 }
 
 /** What `edit` can change of a kept pref. An empty string (or empty list) takes the field away. */
-export type Edit = { says?: string; topic?: string; why?: string; instead?: string; strength?: Strength; see?: string[]; tags?: string[] };
+export type Edit = { says?: string; topic?: string; why?: string; instead?: string; strength?: Strength; see?: string[]; tags?: string[]; side?: Side; moment?: string; serves?: string[] };
+
+function change(p: Pref, e: Edit, root?: string) {
+  if (e.says !== undefined && norm(e.says) !== norm(p.says)) p.was = [...new Set([...(p.was ?? []), p.says])].filter((w) => norm(w) !== norm(e.says!));
+  if (e.says !== undefined) p.says = e.says.trim();
+  if (p.was && !p.was.length) delete p.was;
+  for (const k of ["topic", "why", "instead"] as const) if (e[k] !== undefined) { if (e[k]!.trim()) p[k] = e[k]!.trim(); else delete p[k]; }
+  for (const k of ["see", "tags"] as const) if (e[k] !== undefined) { if (e[k]!.length) p[k] = e[k]; else delete p[k]; }
+  if (e.strength) p.strength = e.strength;
+  // moving to another side takes what belonged to the old one with it
+  const on = about({ side: e.side, moment: e.moment || undefined, serves: e.serves }, root);
+  if (on.side) p.side = on.side;
+  if (on.moment) p.moment = on.moment; else if (e.moment === "" || (on.side && on.side !== "ux")) delete p.moment;
+  if (on.serves) p.serves = on.serves; else if (e.serves || on.side === "ux") delete p.serves;
+}
 
 /**
  * Put a kept pref right, by id, wherever it is kept: its wording, topic, reason, alternative, strength, where to
@@ -225,16 +283,63 @@ export type Edit = { says?: string; topic?: string; why?: string; instead?: stri
  */
 export function editPref(id: string, e: Edit, root = process.cwd()): { pref: Pref; promoted: Pref[]; demoted: Pref[]; shared: Pref[] } {
   if (e.says !== undefined && !e.says.trim()) throw new Error("a pref has to say something: gusteau forget <id> takes one away");
-  const pref = update(id, root, (p) => {
-    if (e.says !== undefined && norm(e.says) !== norm(p.says)) p.was = [...new Set([...(p.was ?? []), p.says])].filter((w) => norm(w) !== norm(e.says!));
-    if (e.says !== undefined) p.says = e.says.trim();
-    if (p.was && !p.was.length) delete p.was;
-    for (const k of ["topic", "why", "instead"] as const) if (e[k] !== undefined) { if (e[k]!.trim()) p[k] = e[k]!.trim(); else delete p[k]; }
-    for (const k of ["see", "tags"] as const) if (e[k] !== undefined) { if (e[k]!.length) p[k] = e[k]; else delete p[k]; }
-    if (e.strength) p.strength = e.strength;
-  });
+  const pref = update(id, root, (p) => change(p, e, root));
   const shared = pref.scope === "platform" ? autoShare(root) : [];
   return { pref, shared, ...autoPromote() };
+}
+
+/**
+ * The same change to every pref on a topic, wherever it is kept: this project, every other, every type, global.
+ * For what is true of the idea itself (its side, its moment, what it serves, a better name for the topic).
+ */
+export function editTopic(topic: string, e: Omit<Edit, "says" | "why" | "instead">, root = process.cwd()): { prefs: Pref[]; promoted: Pref[]; demoted: Pref[] } {
+  const prefs: Pref[] = [];
+  const is = (p: Pref) => p.topic?.toLowerCase() === topic.toLowerCase().trim();
+  for (const [scope, at, type] of everywhere(root)) {
+    const all = loadPrefs(scope, at, type), hits = all.filter(is);
+    if (!hits.length) continue;
+    for (const p of hits) change(p, e, root);
+    savePrefs(scope, all, at, type);
+    prefs.push(...hits.filter(isActive));
+  }
+  // looks that carried the topic under its old name follow it to the new one
+  const next = e.topic?.toLowerCase().trim();
+  if (next && next !== topic.toLowerCase().trim()) renameServed(topic.toLowerCase().trim(), next, root);
+  if (!prefs.length) throw new Error(`no pref on the topic ${topic}`);
+  return { prefs, ...autoPromote() };
+}
+
+/** Every place taste is kept, as [scope, folder, type], each file once. */
+export const everywhere = (root: string): [Scope, string | undefined, string | undefined][] => ([
+  ["global", undefined, undefined],
+  ...tastedTypes().map((t) => ["type", undefined, t] as [Scope, undefined, string]),
+  ...[...new Set([...knownProjects().map((k) => k.root), productRoot(root)])].flatMap((k) => [["project", k, undefined], ...platformRoots(k).map((p) => ["platform", p.root, undefined])] as [Scope, string, undefined][]),
+] as [Scope, string | undefined, string | undefined][]).filter((x, i, all) => all.findIndex((y) => path(...y) === path(...x)) === i);
+
+/**
+ * For behaviours with no look here: the looks kept for them in the user's other projects and types, by behaviour id.
+ * Not taste for this project, but how the user has had the same thing shown before.
+ */
+export function looksElsewhere(map: MomentTaste[], root = process.cwd()): Record<string, Elsewhere[]> {
+  const bare = map.flatMap((m) => m.rows).filter((r) => !r.ui.length && r.ux.topic).map((r) => r.ux);
+  const out: Record<string, Elsewhere[]> = {};
+  if (!bare.length) return out;
+  for (const [scope, at, type] of everywhere(root))
+    for (const ui of loadPrefs(scope, at, type).filter((p) => isActive(p) && p.serves?.length))
+      for (const x of bare.filter((x) => ui.serves!.includes(x.topic!))) {
+        const list = (out[x.id] ??= []);
+        const of = type ? `every ${type}` : at ? projectName(productRoot(at)) + (scope === "platform" ? `:${platformOf(at)}` : "") : "everywhere";
+        if (!list.some((e) => e.ui.says === ui.says)) list.push({ of, ui });
+      }
+  return out;
+}
+function renameServed(from: string, to: string, root: string) {
+  for (const [scope, at, type] of everywhere(root)) {
+    const all = loadPrefs(scope, at, type);
+    if (!all.some((p) => p.serves?.includes(from))) continue;
+    for (const p of all) if (p.serves?.includes(from)) p.serves = [...new Set(p.serves.map((s) => (s === from ? to : s)))];
+    savePrefs(scope, all, at, type);
+  }
 }
 
 /**
@@ -267,6 +372,8 @@ export function forgetPref(id: string, root = process.cwd()): { pref: Pref; rest
 /** Record what the user showed of their taste, as it comes in, and promote or demote what the evidence across projects now says. */
 export function observe(o: Observation, root = process.cwd()): Learned {
   register(root);
+  // what is said on a flow of the design sheet is about how it works, unless it says otherwise
+  const on = about({ side: o.side ?? (o.says && !o.serves?.length && /^flows?[-/]/.test(o.item ?? "") ? "ux" : undefined), moment: o.moment, serves: o.serves }, root);
   const ev: Evidence = defined({ project: projectName(root), platform: platformOf(root), item: o.item, level: o.level, quote: o.quote, verdict: o.verdict, at: o.at ?? today() });
   let pref: Pref, superseded: Pref | undefined;
 
@@ -288,8 +395,11 @@ export function observe(o: Observation, root = process.cwd()): Learned {
       withEvidence(p, ev);
       p.why ??= o.why; p.instead ??= o.instead; p.topic ??= o.topic;
       if (o.see?.length) p.see = [...new Set([...(p.see ?? []), ...o.see])];
+      p.side ??= on.side; p.moment ??= on.moment;
+      if (on.serves) p.serves = [...new Set([...(p.serves ?? []), ...on.serves])];
+      for (const k of ["side", "moment"] as const) if (p[k] === undefined) delete p[k];
     } else {
-      p = defined({ id: shortId("p", scope + (type ?? "") + o.says), says: o.says, why: o.why, instead: o.instead, scope, type, strength: "lean" as Strength, tags: o.tags, kinds: o.kinds, topic: o.topic, source: o.source ?? "review", see: o.see?.length ? o.see : undefined, evidence: [ev] }) as Pref;
+      p = defined({ id: shortId("p", scope + (type ?? "") + o.says), says: o.says, why: o.why, instead: o.instead, scope, type, strength: "lean" as Strength, tags: o.tags, kinds: o.kinds, topic: o.topic, source: o.source ?? "review", see: o.see?.length ? o.see : undefined, ...on, evidence: [ev] }) as Pref;
       restrength(p);
       all.splice(0, all.length, ...all.filter((x) => x.id !== p!.id), p);
     }
@@ -373,6 +483,8 @@ export function autoShare(root = process.cwd()): Pref[] {
   return shared;
 }
 
+/** What any of a group's looks carry. */
+const servesOf = (g: Group) => { const all = [...new Set(g.prefs.flatMap((p) => p.serves ?? []))]; return all.length ? all : undefined; };
 const nameOf = (root: string) => knownProjects().find((k) => k.root === root)?.name ?? root;
 
 function fromGroup(g: Group, scope: Scope = "global", name: (id: string) => string = nameOf, type?: string): Pref {
@@ -381,7 +493,8 @@ function fromGroup(g: Group, scope: Scope = "global", name: (id: string) => stri
     // the reason and alternative of the statement used, not another project's: they may not fit it
     id: shortId("p", scope + (type ?? "") + best.says), says: best.says, why: best.why, instead: best.instead,
     scope, type, strength: g.prefs.reduce((s, x) => (RANK[x.strength] > RANK[s] ? x.strength : s), "lean" as Strength),
-    topic: best.topic, tags: best.tags, see: best.see, source: "promoted" as const, from: g.projects.map(name),
+    topic: best.topic, tags: best.tags, see: best.see, side: best.side ?? g.prefs.find((x) => x.side)?.side, moment: best.moment ?? g.prefs.find((x) => x.moment)?.moment,
+    serves: servesOf(g), source: "promoted" as const, from: g.projects.map(name),
     evidence: g.prefs.flatMap((x) => x.evidence?.length ? x.evidence : [{ project: "", at: "", quote: x.says }]),
   });
   restrength(p);
@@ -398,7 +511,9 @@ function keepUp(p: Pref, g: Group): boolean {
   const have = new Set((p.evidence ?? []).map(key));
   const fresh = g.prefs.flatMap((x) => x.evidence ?? []).filter((e) => !have.has(key(e)));
   const from = [...new Set([...(p.from ?? []), ...g.projects.map(nameOf)])];
-  if (!fresh.length && from.length === (p.from ?? []).length) return false;
+  const serves = [...new Set([...(p.serves ?? []), ...(servesOf(g) ?? [])])];
+  if (!fresh.length && from.length === (p.from ?? []).length && serves.length === (p.serves ?? []).length) return false;
+  if (serves.length) p.serves = serves;
   p.evidence = [...(p.evidence ?? []), ...fresh];
   p.from = from;
   restrength(p);

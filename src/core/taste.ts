@@ -17,6 +17,22 @@ export type Metrics = {
   lowContrast: { text: string; ratio: number; floor: number }[];
   longLines: { text: string; chars: number }[];
   examples: { caps: string[]; primary: string[] };
+  /** How it behaves, as far as a page shows without anything being pressed. */
+  behaves: Behaves;
+};
+export type Behaves = {
+  /** How much what was already drawn moved while it loaded (the browser's layout-shift score). */
+  shift: number;
+  /** How far the page runs past the window's side, in px. */
+  sideways: number;
+  /** Things that act on a click and that the keyboard can't reach. */
+  unreachable: string[];
+  /** Fields nothing names: no label, no aria-label, no placeholder; and fields with no placeholder. */
+  nameless: string[]; bareFields: string[];
+  /** Buttons and links whose own words run onto a second line. */
+  wrapped: string[];
+  /** Buttons that look the same with the pointer on them; null where nothing hovers (a phone). */
+  still: string[] | null; hovered: number;
 };
 
 /** Runs inside the page. Self-contained: playwright sends its source text. */
@@ -132,8 +148,74 @@ function measure({ accent, floor, measureMax }: { accent: string | null; floor: 
   return { ...out, hues: hues.size, colors: colors.size, whitespace: Math.round((1 - filled / box) * 100) / 100, maxGap: gap * cell };
 }
 
+/** Runs inside the page: what it shows of how it behaves. Marks the buttons to hover. */
+function behaves() {
+  const visible = (el: Element) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && +s.opacity > 0; };
+  const name = (el: Element) => ((el as HTMLElement).innerText || el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("name") || (typeof el.className === "string" && el.className ? "." + el.className.split(" ")[0] : el.tagName.toLowerCase())).replace(/\s+/g, " ").trim().slice(0, 30);
+  const CONTROL = "a[href], button, input, select, textarea, label, summary, [role], [tabindex], [contenteditable], option, video, audio";
+  const unreachable: string[] = [];
+  for (const el of document.body.querySelectorAll("*")) {
+    // the outermost thing that shows a hand, with no control in or around it
+    if (getComputedStyle(el).cursor !== "pointer" || (el.parentElement && getComputedStyle(el.parentElement).cursor === "pointer")) continue;
+    if (visible(el) && !el.closest(CONTROL) && !el.querySelector(CONTROL)) unreachable.push(name(el));
+  }
+  const nameless: string[] = [], bareFields: string[] = [];
+  for (const el of document.body.querySelectorAll<HTMLInputElement>("input, textarea, select")) {
+    if (!visible(el) || /^(hidden|submit|button|reset|image)$/.test(el.type)) continue;
+    const typed = !/^(checkbox|radio|range|color|file|select-one|select-multiple|date|time|datetime-local|month|week)$/.test(el.type);
+    const said = (el.labels?.length ?? 0) > 0 || el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || el.title;
+    if (!said && !el.placeholder) nameless.push(el.name || el.id || `${el.tagName.toLowerCase()} ${el.type}`);
+    if (typed && !el.placeholder) bareFields.push(el.name || el.id || el.type);
+  }
+  const wrapped: string[] = [];
+  let k = 0;
+  for (const el of document.body.querySelectorAll<HTMLElement>("button, [role=button], a, [role=tab]")) {
+    if (!visible(el)) continue;
+    const button = el.matches("button, [role=button], [role=tab]");
+    const text = el.innerText?.trim() ?? "";
+    // its own words, one run of text on two lines; a card made of several lines isn't a label
+    if (text && text.length < 60 && !text.includes("\n") && (button || getComputedStyle(el).display !== "inline")) {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange();
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.textContent?.trim()) continue;
+        range.selectNodeContents(n);
+        if (new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size > 1) { wrapped.push(name(el)); break; }
+      }
+    }
+    if (button && !(el as HTMLButtonElement).disabled && el.getAttribute("aria-disabled") !== "true" && k < 24) el.setAttribute("data-gusteau-hover", String(k++));
+  }
+  const W = document.documentElement;
+  return { sideways: Math.max(0, W.scrollWidth - W.clientWidth), unreachable, nameless, bareFields, wrapped, shift: Math.round(((window as any).__gusteauShift ?? 0) * 1000) / 1000, names: [...document.querySelectorAll("[data-gusteau-hover]")].map(name) };
+}
+
+/** Which buttons look no different with the pointer on them. Only the pointer moves: nothing is pressed. */
+async function hoverless(page: import("playwright-core").Page, names: string[]): Promise<{ still: string[]; hovered: number }> {
+  const still: string[] = [];
+  let hovered = 0;
+  for (const [i, name] of names.entries()) {
+    const at = page.locator(`[data-gusteau-hover="${i}"]`);
+    try {
+      await at.scrollIntoViewIfNeeded({ timeout: 500 });
+      const b = await at.boundingBox();
+      if (!b) continue;
+      const pad = 6, view = page.viewportSize()!;
+      const x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad);
+      const clip = { x, y, width: Math.min(view.width - x, b.width + 2 * pad), height: Math.min(view.height - y, b.height + 2 * pad) };
+      if (clip.width <= 0 || clip.height <= 0) continue;
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(40);
+      const before = await page.screenshot({ clip });
+      await at.hover({ timeout: 500, trial: false });
+      await page.waitForTimeout(260);
+      hovered++;
+      if (before.equals(await page.screenshot({ clip }))) still.push(name);
+    } catch { /* covered by something, or gone: not measured */ }
+  }
+  return { still, hovered };
+}
+
 /** Render a page (file or URL) headless and measure it. */
-export async function render(target: string, opts: { width?: number; height?: number; accent?: string; floor?: number; measureMax?: number } = {}): Promise<Metrics> {
+export async function render(target: string, opts: { width?: number; height?: number; accent?: string; floor?: number; measureMax?: number; hover?: boolean } = {}): Promise<Metrics> {
   const { width = 1280, height = 800 } = opts;
   let pw: typeof import("playwright-core");
   try { pw = await import("playwright-core"); } catch { throw new Error("taste renders the page with playwright-core: bun add playwright-core"); }
@@ -145,12 +227,20 @@ export async function render(target: string, opts: { width?: number; height?: nu
   });
   try {
     const page = await browser.newPage({ viewport: { width, height } });
+    // how much moves while it loads, counted from the first paint
+    await page.addInitScript(() => {
+      (window as any).__gusteauShift = 0;
+      try { new PerformanceObserver((l) => { for (const e of l.getEntries() as any[]) if (!e.hadRecentInput) (window as any).__gusteauShift += e.value; }).observe({ type: "layout-shift", buffered: true }); } catch { /* not in this browser */ }
+    });
     // a page still loading after 15s is measured as it stands; one that can't load is an error
     await page.goto(url, { waitUntil: "load", timeout: 15000 }).catch((e: Error) => { if (e.name !== "TimeoutError") throw new Error(`could not load ${url}: ${e.message.split("\n")[0]}`); });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     const accent = opts.accent ? normalizeHex(opts.accent) : null;
     const m = await page.evaluate(measure, { accent, floor: opts.floor ?? 4.5, measureMax: opts.measureMax ?? 75 });
-    return { url, width, ...m };
+    await page.waitForTimeout(300); // what arrives just after the load moves things too
+    const { names, ...b } = await page.evaluate(behaves);
+    const h = opts.hover === false ? { still: null, hovered: 0 } : await hoverless(page, names);
+    return { url, width, ...m, behaves: { ...b, ...h } };
   } finally {
     await browser.close();
   }
@@ -190,7 +280,25 @@ const ASKS: { words: RegExp; limits: (t: Tokens | null) => Limit[] }[] = [
       { metric: "actions", ok: (m) => m.actions <= 4, says: (m) => `${m.actions} buttons in all; 4 at most` },
     ],
   },
+  {
+    words: /\b(responds?|reacts?)\b|\bresponse\b|lights? up/i,
+    limits: () => [{ metric: "still", ok: (m) => !m.behaves.still?.length, says: (m) => stillSays(m) }],
+  },
+  {
+    words: /nothing .*\b(moves?|shifts?|jumps?)\b|\bno (layout )?shifts?\b|never (moves?|shifts?|jumps?|pushes)/i,
+    limits: () => [{ metric: "shift", ok: (m) => m.behaves.shift <= 0.02, says: (m) => shiftSays(m) }],
+  },
+  {
+    words: /\b(wraps?|second line|two lines|one line)\b/i,
+    limits: () => [{ metric: "wrapped", ok: (m) => !m.behaves.wrapped.length, says: (m) => `${m.behaves.wrapped.length} labels run onto a second line: ${list(m.behaves.wrapped)}` }],
+  },
+  {
+    words: /\bplaceholders?\b/i,
+    limits: () => [{ metric: "bareFields", ok: (m) => !m.behaves.bareFields.length, says: (m) => `${m.behaves.bareFields.length} fields with no placeholder: ${list(m.behaves.bareFields)}` }],
+  },
 ];
+const stillSays = (m: Metrics) => `${m.behaves.still!.length} of ${m.behaves.hovered} buttons look the same with the pointer on them: ${list(m.behaves.still!)}`;
+const shiftSays = (m: Metrics) => `what was already drawn moves while the page loads (layout shift ${m.behaves.shift})`;
 
 const RANK: Record<Strength, number> = { hard: 3, strong: 2, lean: 1 };
 
@@ -213,10 +321,17 @@ export function scoreTaste(m: Metrics, prefs: Pref[], rules: Rule[], tokens: Tok
     out.push({ severity: 3, from: "color.contrast", message: `${m.lowContrast.length} text elements under contrast: ${m.lowContrast.slice(0, 3).map((c) => `"${c.text}" ${c.ratio}:1`).join(", ")}` });
   if (rule(rules, "type.measure") && m.longLines.length)
     out.push({ severity: 1, from: "type.measure", message: `${m.longLines.length} paragraphs run past ${rule(rules, "type.measure")!.max} characters a line: ${m.longLines.slice(0, 2).map((l) => `"${l.text}" ${l.chars}`).join(", ")}` });
+  // how it behaves: what is wrong whoever it is for
+  const b = m.behaves;
+  if (b.unreachable.length) out.push({ severity: 2, from: "ux.keyboard", message: `${b.unreachable.length} things act on a click and the keyboard can't reach them: ${list(b.unreachable)}` });
+  if (b.nameless.length) out.push({ severity: 2, from: "ux.enter", message: `${b.nameless.length} fields say nothing about what goes in: ${list(b.nameless)}` });
+  if (b.sideways > 1) out.push({ severity: 2, from: "ux.sideways", message: `the page runs ${b.sideways}px past the window's side` });
+  if (b.shift > 0.1 && !seen.has("shift")) out.push({ severity: 2, from: "ux.shift", message: shiftSays(m) });
+  if (rule(rules, "ux.feedback") && b.still?.length && !seen.has("still")) out.push({ severity: 1, from: "ux.feedback", message: stillSays(m) });
   return out.sort((a, b) => b.severity - a.severity);
 }
 
-export const TASTE_RULES = ["ux.goal", "color.accent", "color.contrast", "type.measure"];
+export const TASTE_RULES = ["ux.feedback", "ux.goal", "color.accent", "color.contrast", "type.measure"];
 
 export type TasteReport = { metrics: Metrics; findings: Finding[]; passed: boolean };
 
@@ -225,10 +340,10 @@ export async function taste(target: string, opts: { root?: string; width?: numbe
   const kind = loadKind(opts.root);
   const form = loadForm(opts.root);
   const rules = rulesFor(loadRules(), kind, form);
-  const { global, project } = effectivePrefs(opts.root, kind);
+  const { global, type, project, platform } = effectivePrefs(opts.root, kind);
   // a mobile platform is measured at a phone's width
-  const metrics = await render(target, { width: opts.width ?? (form === "mobile" ? 390 : undefined), accent: tokens?.color.accent, floor: rule(rules, "color.contrast")?.min, measureMax: rule(rules, "type.measure")?.max });
-  const findings = scoreTaste(metrics, [...project, ...global], rules, tokens, kind);
+  const metrics = await render(target, { width: opts.width ?? (form === "mobile" ? 390 : undefined), accent: tokens?.color.accent, floor: rule(rules, "color.contrast")?.min, measureMax: rule(rules, "type.measure")?.max, hover: form !== "mobile" });
+  const findings = scoreTaste(metrics, [...platform, ...project, ...type, ...global], rules, tokens, kind);
   return { metrics, findings, passed: findings.length === 0 };
 }
 
@@ -238,6 +353,8 @@ export function formatTaste(r: TasteReport): string {
   const m = r.metrics;
   const lines = r.findings.map((f) => `[${f.severity}] ${f.message}  (${f.from})`);
   lines.push(`measured: ${n(m.actions, "button")} (${m.primary} filled, ${m.primaryAboveFold} in the first screen), accent on ${n(m.accentUses, "element")}, ${n(m.hues, "saturated hue")}, ${n(m.colors, "color")}, ${m.caps} all caps, ${m.bangs} "!", ${Math.round(m.whitespace * 100)}% empty, widest gap ${m.maxGap}px`);
+  const b = m.behaves;
+  lines.push(`behaves: ${b.still ? `${b.hovered - b.still.length} of ${b.hovered} buttons answer the pointer` : "no hover on this form"}, layout shift ${b.shift}, ${n(b.unreachable.length, "thing")} the keyboard can't reach, ${n(b.nameless.length, "unnamed field")}, ${n(b.wrapped.length, "wrapped label")}${b.sideways ? `, ${b.sideways}px too wide` : ""}`);
   lines.push(r.passed ? "passed" : `${r.findings.length} failing`);
   return lines.join("\n");
 }

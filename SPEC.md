@@ -53,6 +53,9 @@ strength: hard | strong | lean
 tags: [color, interaction]
 source: review | decision | manual | promoted
 topic: buttons.ghost          # area.idea, shared across projects
+side: ux | ui | work          # how it works, how it looks, how to work with them; left out, the topic says
+moment: undo                  # on a ux pref: the moment of use it is about
+serves: [undo.misclick]       # on a ui pref: the behaviours (topics) or moments it carries
 evidence:                     # each time the user showed it
   - { project: bakery, item: atoms-buttons, quote: "ghost ones feel better", at: 2026-11-17 }
   - { project: bakery, item: atoms-buttons, verdict: approve, quote: Looks right, at: 2026-11-18 }
@@ -109,6 +112,41 @@ from the code (`sheet audit`), not from a registry. With `myc` on the PATH and a
 `brief` list `changed`. Item ids are mycelium's slugs. An approval's snapshot
 (`items[id].approved`) passes through the review file. A 0.4 project's
 `sheetBy: mycelium` is taken out by `sheet init`.
+
+## Sides, moments and the map
+
+A pref's side is read in this order: `side`; `serves` (ui); `moment` (ux); its
+topic's area (`work`, `review`: work; a moment's name or one of its words: ux; a
+known look area such as `material`, `motion`, `buttons`: ui). Otherwise it is
+treated as ui and listed by `prefs --side unsorted`.
+
+A moment (`~/.gusteau/moments.yaml` over the built-in fifteen: always, start,
+find, choose, enter, act, respond, wait, empty, fail, undo, read, ask, interrupt,
+return) has `is`, `asks` (what a design must answer there), `usual` (the UI
+that usually carries it) and `words` (other names for it). A ux pref with no
+moment goes by its topic's area, else `always`.
+
+`serves` holds topics, never ids, so a link means the same in every project; an
+id given is stored as its pref's topic, and renaming a topic renames it in every
+`serves`. `map` takes every active pref that holds here, groups the ux ones by
+moment, and puts under each the looks that serve it, narrowest scope first; a
+look that serves a moment is listed under the moment. Gaps: moments with
+neither, behaviours with no look, looks that serve a topic no ux pref here has.
+Promotion carries `side` and `moment`, and the union of `serves`. Two prefs
+conflict only within one side, and a behaviour and its look are never "similar".
+
+## Flows
+
+A flow is a sheet item: `<Flow id title note moments>` with `<Step does then
+goes?>` children, HTML `data-item` with `data-flow="<moments>"` and `<li
+data-does data-then data-goes>`, SwiftUI `SheetFlow(id:, name:, note:, moments:)`
+with `SheetStep`. `flows` reads each component the audit finds for something
+done with it: a submit (enter), a removal (undo), a load (wait), a drag or swipe
+(act). It counts as walked through when a flow names it (in a step or
+in `pieces`). `open` lists what the code gives no answer to: a load with no
+failure or empty state, a removal with no undo and no question.
+`gusteau-flow-skip: A, B — why` leaves pieces out. `check` reports `flow.missing`
+and `flow.steps` (fewer than two steps) only when the sheet has a flow.
 
 ## Projects by name
 
@@ -168,7 +206,9 @@ word, 1 when it uses three or more layout words; scored prompts are kept, with
 unscored neighbours in the same session up to 400 characters (marked `near`).
 It writes `<home>/mine/<project>.md`, `index.md`, `prompts.jsonl` and
 `state.json` (`through`: the last day read, where `--new` starts; `me`; `files`:
-what this run wrote, which the next run removes first).
+what this run wrote, which the next run removes first). Words for how things
+work score the same way, apart: a prompt is `about` ui, ux or both. `--about ux`
+keeps only those and writes to `<home>/mine/ux/`, with its own state.
 
 ## Commands
 
@@ -191,7 +231,9 @@ what this run wrote, which the next run removes first).
   reason is written to DESIGN.md and a proposed decision. Room words widen
   the space and type scales.
 - `brief` prints the compact context an agent reads at task time, in this
-  order: goal and kind, the user's global taste, this project (prefs,
+  order: goal and kind, how it works (every level's ux prefs by moment, each with
+  what it shows as, then the moments nothing is settled for), how it looks
+  (global ui prefs), the type's, this project (prefs,
   accepted decisions, tokens, components), tried and turned down, the default
   rules' limits on one line (rules the user added, in full), tools.
 - `kind [<kind>]` prints or sets the project's kind.
@@ -199,6 +241,8 @@ what this run wrote, which the next run removes first).
   `platform list` lists them. `init --platforms a,b,c` adds them as it sets up.
   Every command takes `--platform <name>`; at a product with platforms, `check`
   and `review` run per platform, `sheet init` asks for one.
+- `map [<moment or topic>] [--gaps] [--json]`, `moments [<name>]`, `moments add
+  <name> --is ".." [--words]`, `flows [--json]`, `sheet template [<stack>]`.
 - `reject` records something tried and turned down.
 - `learn` records taste as evidence (`--says` in the user's words, `--item`,
   `--quote`, `--topic`; `--supports`, `--against`, `--replaces <id>`), prints
@@ -212,7 +256,9 @@ what this run wrote, which the next run removes first).
   keeps its evidence, adds the old wording to `was`, and runs promotion.
   `forget <id>` deletes a pref (reactivating prefs it superseded, clearing
   `overrides` that point at it) or a rejection (`r-…`); it refuses an active
-  promoted pref that two or more products still hold.
+  promoted pref that two or more products still hold. `edit <topic>` changes
+  `--side`, `--moment`, `--serves`, `--topic`, `--strength`, `--see` or `--tags` on every active pref with
+  that topic, at every level and in every known project.
 - `--version` prints the version. An unknown option exits 2 with one line.
 - `brief` sets a taste list of twelve or more prefs under `### <topic area>`
   headings (the part of the topic before the dot), areas with one pref and
@@ -267,13 +313,19 @@ pictures as data URLs, saved under `shots/` beside the file), GET
   `ref save <name> <file>` stores one written from the template.
 - `check` lints code for values that aren't tokens (CSS, JS/TS/JSX/TSX, QML,
   HTML, Vue, Svelte, Swift), skipping the sheet's own files, reports the sheet's gaps (`sheet.none` for a front end
-  with no sheet, `sheet.missing`, `sheet.note`, `sheet.duplicate`), and
+  with no sheet, `sheet.missing`, `sheet.note`, `sheet.duplicate`), the flows'
+  (above), and behaviour: `ux.native-dialog` (alert, confirm, prompt that isn't the
+  app's own) and `ux.keyboard` (onClick on an element with no role, tabIndex or key
+  handler; scrims, aria-hidden and spread props are let be), and
   reports failures ranked by severity plus where each rule is checked (code,
   tokens.json only, the rendered page via `taste`, unchecked). Exit code 1 when
   anything fails, so a loop can run until it passes.
 - `taste <page>` renders a page headless (playwright-core) and measures it:
   filled actions, accent uses, all caps, `!`, heavy text, empty space, the
-  widest section break, contrast and line length. Preferences set the limits
+  widest section break, contrast and line length; and behaviour: buttons
+  unchanged under the pointer (up to 24, hovered, never pressed; not on mobile),
+  clickable elements a keyboard can't reach, unnamed fields, width past the
+  window, layout shift, wrapped labels. Preferences set the limits
   by their words; each finding names its preference or rule. Exit code 1 when
   anything fails.
 - `export` writes the tokens as CSS custom properties or a TS module, marked

@@ -1,5 +1,6 @@
 // The design sheet, written by `gusteau sheet init` for a SwiftUI app: every piece of the app, drawn by its own
-// views on made-up data, in six levels: tokens, atoms, molecules, organisms, templates and pages. Debug builds
+// views on made-up data, in six levels: tokens, atoms, molecules, organisms, templates and pages, then its
+// flows: how it works, a job at a time (`gusteau flows` lists what none walks through). Debug builds
 // only; a release build has none of it. Open it from the app's entry with a launch argument:
 //
 //   #if DEBUG
@@ -23,7 +24,7 @@ import SwiftUI
 import UIKit
 
 enum SheetLevel: String, CaseIterable, Identifiable, Hashable {
-    case tokens, atoms, molecules, organisms, templates, pages
+    case tokens, atoms, molecules, organisms, templates, pages, flows
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
@@ -36,6 +37,7 @@ enum SheetLevel: String, CaseIterable, Identifiable, Hashable {
         case .organisms: "Sections of a screen: lists, sheets, headers"
         case .templates: "Each screen's layout, as proportions"
         case .pages: "Every screen, live, on made-up data"
+        case .flows: "How it works: each job, step by step, and when it goes wrong"
         }
     }
 }
@@ -53,7 +55,7 @@ enum SheetFocus {
     }
 }
 
-/// The sheet: the six levels, and where the notes go.
+/// The sheet: its levels and flows, and where the notes go.
 struct DesignSheet: View {
     @State private var review = SheetReview()
     @State private var level: SheetLevel? = SheetFocus.level
@@ -125,6 +127,7 @@ struct SheetLevelPage: View {
                 case .organisms: OrganismsLevel()
                 case .templates: TemplatesLevel()
                 case .pages: PagesLevel()
+                case .flows: FlowsLevel()
                 }
             }
             .padding()
@@ -181,6 +184,17 @@ struct PagesLevel: View {
     }
 }
 
+struct FlowsLevel: View {
+    var body: some View {
+        // SheetFlow(id: "flows/rename", name: "Renaming a chat", note: "Why it works this way.", moments: "act respond fail") {
+        //     SheetStep("Hold the row, tap Rename", then: "The name turns into a field") { ChatRow(.sample, editing: true) }
+        //     SheetStep("Tap Done", then: "The new name is there at once") { ChatRow(.renamed) }
+        //     SheetStep("Nothing", then: "The old name comes back, and the row says why", goes: "If it fails") { ChatRow(.sample, error: "Couldn't rename") }
+        // }
+        EmptyView()
+    }
+}
+
 // MARK: an item, and what it holds
 
 /// One piece: its name, a note on what it is and why it looks so, the piece itself, and the review.
@@ -228,6 +242,49 @@ struct SheetState<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One job, step by step: each step the real views as they are then, one under another. `moments` names the
+/// moments it goes through (`gusteau moments`).
+struct SheetFlow<Content: View>: View {
+    var id: String
+    var name: String
+    var note: String
+    var moments = ""
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        SheetItem(id: id, name: name, note: note) {
+            VStack(alignment: .leading, spacing: 24) { content }
+        }
+    }
+}
+
+/// One step: what the user does, what happens then, and the pieces as they are at that point. `goes` marks a step
+/// off the main path (it fails, they change their mind).
+struct SheetStep<Content: View>: View {
+    var does: String
+    var then: String
+    var goes: String?
+    @ViewBuilder var content: Content
+
+    init(_ does: String, then: String, goes: String? = nil, @ViewBuilder content: () -> Content) {
+        self.does = does
+        self.then = then
+        self.goes = goes
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let goes { Text(goes).font(.caption).foregroundStyle(.secondary) }
+                Text(does).font(.footnote.weight(.semibold))
+                Text(then).font(.footnote).foregroundStyle(.secondary)
+            }
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

@@ -137,13 +137,13 @@ describe("brief", () => {
     addPref({ says: "Recipes read like a card, not a blog", scope: "project", strength: "strong" }, root);
     const brief = compileBrief(root);
     const at = (s: string) => brief.indexOf(s);
-    expect(at("## Taste")).toBeGreaterThan(-1);
-    expect(at("## Taste")).toBeLessThan(at("## This project"));
+    expect(at("## How it looks")).toBeGreaterThan(-1);
+    expect(at("## How it looks")).toBeLessThan(at("## This project"));
     expect(at("Recipes read like a card")).toBeLessThan(at("Tokens in"));
     expect(at("## This project")).toBeLessThan(at("## Limits"));
     for (const basic of ["Are related things grouped together? (proximity)", "Each screen serves one main goal", "Every action shows a response", "Before calling it done"]) expect(brief).not.toContain(basic);
     expect(brief).toContain("body ≥16px · line height 1.4–1.7");
-    expect(brief.split(/\s+/).length).toBeLessThan(400);
+    expect(brief.split(/\s+/).length).toBeLessThan(430);
   });
 
   test("a rule the user added is carried in full, unlike the basics", () => {
@@ -204,7 +204,7 @@ describe("kind", () => {
     const quiet = [{ id: "p-q", says: "Quiet confidence", scope: "global", strength: "strong" }] as any;
     const loud: Metrics = {
       url: "x", width: 1280, actions: 2, primary: 1, primaryAboveFold: 1, accentUses: 9, hues: 4, colors: 5,
-      caps: 2, bangs: 0, heavy: 0, whitespace: 0.7, maxGap: 64, lowContrast: [], longLines: [], examples: { caps: ["JOIN"], primary: ["Start"] },
+      caps: 2, bangs: 0, heavy: 0, whitespace: 0.7, maxGap: 64, lowContrast: [], longLines: [], examples: { caps: ["JOIN"], primary: ["Start"] }, behaves: { shift: 0, sideways: 0, unreachable: [], nameless: [], bareFields: [], wrapped: [], still: [], hovered: 0 },
     };
     const from = (k: any) => scoreTaste(loud, quiet, loadRules(), null, k).map((f) => f.message);
     expect(from("product").some((m) => m.includes("accent is on 9"))).toBe(true);
@@ -308,7 +308,7 @@ describe("check", () => {
     expect(r.coverage.total).toBe(loadRules().length);
     expect(r.coverage.code).toEqual(["values.tokens", "shape.radius"]);
     expect(r.coverage.page).toContain("ux.goal");
-    expect(r.coverage.unchecked).toEqual(["ux.feedback"]);
+    expect(r.coverage.unchecked).toEqual([]);
     const counted = new Set([...r.coverage.code, ...r.coverage.tokens, ...r.coverage.page, ...r.coverage.unchecked]);
     expect(counted.size).toBe(r.coverage.total);
   });
@@ -363,9 +363,9 @@ describe("refs", () => {
 describe("taste", () => {
   const calm: Metrics = {
     url: "x", width: 1280, actions: 2, primary: 1, primaryAboveFold: 1, accentUses: 1, hues: 1, colors: 5,
-    caps: 0, bangs: 0, heavy: 0, whitespace: 0.7, maxGap: 64, lowContrast: [], longLines: [], examples: { caps: [], primary: ["Start"] },
+    caps: 0, bangs: 0, heavy: 0, whitespace: 0.7, maxGap: 64, lowContrast: [], longLines: [], examples: { caps: [], primary: ["Start"] }, behaves: { shift: 0, sideways: 0, unreachable: [], nameless: [], bareFields: [], wrapped: [], still: [], hovered: 0 },
   };
-  const loud: Metrics = { ...calm, actions: 7, primary: 3, primaryAboveFold: 3, accentUses: 12, caps: 9, bangs: 5, heavy: 4, whitespace: 0.4, maxGap: 16, examples: { caps: ["BUY NOW"], primary: ["BUY", "GET", "TRY"] } };
+  const loud: Metrics = { ...calm, actions: 7, primary: 3, primaryAboveFold: 3, accentUses: 12, caps: 9, bangs: 5, heavy: 4, whitespace: 0.4, maxGap: 16, examples: { caps: ["BUY NOW"], primary: ["BUY", "GET", "TRY"] }, behaves: { shift: 0, sideways: 0, unreachable: [], nameless: [], bareFields: [], wrapped: [], still: [], hovered: 0 } };
   const pref = (id: string, says: string) => ({ id, says, scope: "global" as const, strength: "strong" as const });
   const prefs = [pref("p1", "Quiet confidence: no shouting"), pref("p2", "Breathing room between groups"), pref("p3", "Remove before adding")];
 

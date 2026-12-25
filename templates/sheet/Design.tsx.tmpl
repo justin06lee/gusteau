@@ -1,5 +1,5 @@
 __USE_CLIENT__// The design sheet (/design), written by `gusteau sheet init`: everything this front end is made of, smallest
-// first: tokens, atoms, molecules, organisms, templates and the pages themselves. Every specimen is the real
+// first: tokens, atoms, molecules, organisms, templates and the pages themselves, then the flows: how it works. Every specimen is the real
 // component with sample data, drawn by the app's own stylesheet; the tokens are read from that stylesheet as it
 // stands, so the sheet cannot drift from the app. Each item takes a verdict and notes, kept in the review file
 // through /api/design/review; the agent answers there and the page polls, so its replies show up. With no
@@ -9,10 +9,12 @@ __USE_CLIENT__// The design sheet (/design), written by `gusteau sheet init`: ev
 // that isn't on it yet. One <Item> per piece, its id the piece's slug (mycelium's, when the project has it), a
 // note on each. A piece that draws nothing of its own is named on a skip line, with why:
 //   gusteau-sheet-skip: Providers, Telemetry — they draw nothing
-// When the UI changes, change this sheet in the same commit.
+// `gusteau flows` does the same for what is done in the app: every piece it is done with belongs in a <Flow>.
+// When the UI changes, or how it works does, change this sheet in the same commit.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 __APP_CSS__import "./fonts.css"; // the tokens' fonts, so the sheet's frame draws in them
 import "./sheet.css";
+import { Flows } from "./flows"; // and Flow, Step: how the app works, a job at a time
 
 // ── the review: a verdict and a thread per item ──────────────────────────────
 
@@ -341,9 +343,9 @@ function DesignSheetPage({ server }: { server: Record<string, ReactNode> }) {
     <div className="design">
       <header className="d-head">
         <h1>__NAME__ design sheet</h1>
-        <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet with sample data. Give each a verdict or a note; Claude answers in the same thread.</p>
+        <p>Everything the app is made of, from its tokens to its pages, drawn by the real components and stylesheet with sample data, and how it works, step by step. Give each a verdict or a note; Claude answers in the same thread.</p>
         <nav>
-          {Object.entries(LEVELS).map(([id, [title]]) => <a key={id} href={`#${id}`}>{title}</a>)}
+          {[...Object.entries(LEVELS).map(([id, [title]]) => [id, title]), ["flows", "Flows"]].map(([id, title]) => <a key={id} href={`#${id}`}>{title}</a>)}
           {names.length > 1 && <span className="d-themes">{names.map((t) => <button key={t} className={t === theme ? "on" : ""} onClick={() => pick(t)}>{t}</button>)}</span>}
         </nav>
         {!online && <p className="d-offline">No review endpoint: notes are kept in this browser. <button className="d-copy" onClick={() => navigator.clipboard.writeText(asMarkdown())}>Copy review</button></p>}
@@ -365,6 +367,13 @@ function DesignSheetPage({ server }: { server: Record<string, ReactNode> }) {
       <Level id="pages">
         <Item id="page-home" title="Home" wide note="The first page: what it leads with and why."><Page src="/" title="Home" /></Item>
       </Level>
+      <Flows>
+        {/* <Flow id="flow-rename" title="Renaming a chat" note="Why it works this way." moments="act respond fail">
+              <Step does="Double-click the name" then="It turns into a field in place, all of it selected"><ChatRow chat={sample.chat} editing /></Step>
+              <Step does="Press Enter" then="The new name is there at once"><ChatRow chat={sample.renamed} /></Step>
+              <Step goes="If it fails" does="Nothing" then="The old name comes back, and the row says why"><ChatRow chat={sample.chat} error="Couldn't rename" /></Step>
+            </Flow> */}
+      </Flows>
       <Toast />
     </div>
   );

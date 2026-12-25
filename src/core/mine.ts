@@ -8,7 +8,7 @@ import { globalHome, readJson, slugify, writeJson, writeText } from "./store";
  * Everything the user ever asked a coding agent for, gathered so their taste can be read out of it. Agents keep
  * transcripts of every session on the user's machine; `mine` reads the user's own prompts out of them (never the
  * agent's replies or tool output), cleans off what the harness wrapped around them, names the project each was
- * said in, and keeps the ones about how things look and feel, with the short replies around them, which is where
+ * said in, and keeps the ones about how things look and how they work, with the short replies around them, which is where
  * corrections live ("nah, smaller", "yes like that"). It writes one file per project for an agent to read and
  * distil with `gusteau learn`. Nothing leaves the machine: the files go to gusteau's home.
  *
@@ -24,8 +24,10 @@ export type Prompt = {
   cwd: string;
   source: "claude" | "codex" | "grok" | "opencode" | "gemini" | "ruri";
   session: string;
-  /** How much it is about look and feel: 0 not at all. */
+  /** How much it is about how things look or work: 0 not at all. */
   score: number;
+  /** Which of the two its words speak of; both, when both. */
+  about?: ("ux" | "ui")[];
   /** Kept only because it sits next to one that is about look and feel. */
   near?: true;
   /** Another agent passing on what the user wants, not the user typing: it counts only where it quotes them. */
@@ -38,8 +40,10 @@ export type MineOptions = {
   since?: string;
   /** Only these projects, by name. */
   projects?: string[];
-  /** Every prompt, not only the ones about look and feel. */
+  /** Every prompt, not only the ones about how things look and work. */
   all?: boolean;
+  /** Only the ones about how things work (`ux`), or how they look (`ui`). `ux` is a read of its own, kept apart in `mine/ux/`. */
+  about?: "ux" | "ui";
   /** Prompts said in temp folders too (scratch runs, automated sessions). */
   temp?: boolean;
   /** Cut a prompt longer than this (pasted logs and files); 0 keeps all of it. */
@@ -70,16 +74,18 @@ export function cleanPrompt(raw: string): string {
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-const HARNESS_LINE = /^(↻ |↩ |Carry on from where it leaves off, now|That is .{1,40}'s answer to the message you sent|It interrupted you: |Your next message bears on these earlier exchanges)/;
+const HARNESS_LINE = /^(↻ |↩ |Carry on from where it leaves off, now|That is .{1,40}'s answer to the message you sent|It interrupted you: |This came from another agent working in ruri|ruri was restarted while |The user stopped .{1,40}'s turn on your message|You sent it for .{1,40}'s message|Your next message bears on these earlier exchanges)/;
 
 /** Lines that are a harness or another agent talking, not the user. */
 const NOT_THE_USER = /^(Caveat:|\[Request interrupted|This session is being continued|Hi,? (this is|it'?s) the .{1,40} chat|From the .{1,40} chat|[\w.-]{2,24} here[.,:]|<[a-z-]+:|\/[\w:-]+$)/;
 
 /** A prompt that opens by saying whose behalf it is on: "(otto, for Sam) …". */
 const RELAY = /^\(\s*[\w .-]{2,24}, for [\w .-]{2,24}[,)]/;
+/** …or whom it is from: "From otto (for Sam): …", "Resending from otto …". */
+const FROM = /^(?:Resending\b.{0,80}?|Addendum |Also |More |Direction |Feedback )?[Ff]rom (?!the\b|my\b|this\b|now\b|what\b|here\b|there\b|git\b)[\w'-]{2,24}(?:'s chat)?(?: \([^)\n]{0,60}\))?[:.,]/;
 /** Does this prompt speak of the user by name? Then someone else wrote it. A name inside a path, a handle or an address doesn't count. */
 export function relayed(text: string, me: string[] = []): boolean {
-  if (RELAY.test(text)) return true;
+  if (RELAY.test(text) || FROM.test(text)) return true;
   // set out like a report (a table, bold labels, code spans throughout): an agent's answer, delivered as a prompt
   if (/^\|.+\|\s*\n\|[\s:|-]+\|\s*$/m.test(text) || (text.match(/\*\*[^*\n]{2,60}\*\*/g) ?? []).length >= 3 || (text.match(/`[^`\n]{2,60}`/g) ?? []).length >= 6) return true;
   return me.filter(Boolean).some((n) => new RegExp(`(?<![\\w./@-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|[./@-]\\w)`).test(text));
@@ -95,6 +101,15 @@ export function designScore(text: string): number {
   const t = text.slice(0, 6000);
   if (STRONG.test(t)) return 2;
   return new Set((t.match(WEAK) ?? []).map((w) => w.toLowerCase())).size >= 3 ? 1 : 0;
+}
+
+/** What happens, when, how many steps it takes, what is asked, what goes wrong, what is remembered. */
+const WORKS = /\b(ux|user experience|usability|intuitive|unintuitive|confus\w+|friction|annoying|tedious|flow|workflow|onboarding|steps?|clicks?|clicking|tap|double[- ]click|right[- ]click|press(es|ing)?|hotkeys?|shortcuts?|keyboard|arrow keys|drag|drop|swipe|undo|redo|cancel|confirm\w*|are you sure|loading|loads|progress|slow|instant\w*|laggy|latency|wait(ing|s)?|stuck|freez\w+|error(s)?|fail(s|ed)?|retr(y|ies)|offline|notif\w+|remind|toast|auto-?\w*|automatic\w*|by itself|on its own|default(s)?|remember(s|ed)?|persist\w*|lose|lost|draft|resume|sync\w*|search|filter|navigate|navigation|find|select(ed|ion)?|picker|choose|options?|settings?|toggle|switch(ing)?|type in|typing|prompt box|ask(s|ing)? (me|the user|for)|every time|each time|by default|should (just|be able|not have to|only|open|go|show|close|stay)|shouldn'?t have to|(have|need|want) to be able|be able to|instead of having|when (i|you|we|the user|someone|they)|so that (i|you|they|the user)|can'?t (find|see|tell|click|get|figure)|hard to|easy to|easier)\b/i;
+/** 2 for a prompt that plainly says how something should work; 1 for one that may. A long paste or a task about code alone scores less. */
+export function uxScore(text: string): number {
+  const t = text.slice(0, 6000);
+  const hits = new Set([...t.matchAll(new RegExp(WORKS.source, "gi"))].map((m) => m[0].toLowerCase()));
+  return hits.size >= 2 || /\b(ux|user experience|intuitive|confusing|shortcuts?|undo|onboarding|by itself|shouldn'?t have to|be able to)\b/i.test(t) ? 2 : hits.size;
 }
 
 // ── which project ─────────────────────────────────────────────────────────────
@@ -241,6 +256,13 @@ function ruri(home: string): Raw[] {
 
 export type Mined = { prompts: Prompt[]; read: number; byProject: Record<string, number>; bySource: Record<string, number> };
 
+/** What a prompt is about, and how plainly. A word or two about working counts only beside one about looks, or on its own when plain. */
+function about(text: string, only?: "ux" | "ui"): Pick<Prompt, "score" | "about"> {
+  const ui = designScore(text), ux = uxScore(text);
+  const is = [...(ux >= 2 ? ["ux" as const] : []), ...(ui >= 1 ? ["ui" as const] : [])];
+  return { score: only === "ux" ? (ux >= 2 ? ux : 0) : only === "ui" ? ui : Math.max(ui, ux >= 2 ? ux : 0), ...(is.length ? { about: is } : {}) };
+}
+
 /** The user's prompts from every agent's transcripts: cleaned, once each, named for their project, oldest first. */
 export function collect(opts: MineOptions = {}): Mined {
   const home = opts.home ?? homedir();
@@ -258,9 +280,13 @@ export function collect(opts: MineOptions = {}): Mined {
     if (seen.has(key)) continue;
     seen.add(key);
     if (opts.projects?.length && !opts.projects.some((p) => slugify(p) === slugify(project))) continue;
-    all.push({ ...r, text: said, project, score: designScore(said), ...(relayed(said, opts.me) ? { relayed: true as const } : {}) });
+    all.push({ ...r, text: said, project, ...about(said, opts.about), ...(relayed(said, opts.me) ? { relayed: true as const } : {}) });
   }
   all.sort((a, b) => a.at.localeCompare(b.at));
+  // the same long opening over and over in one project is a script sending prompts, not a person
+  const openings = new Map<string, Prompt[]>();
+  for (const p of all) if (p.text.length > 200) { const k = p.project + "\n" + p.text.slice(0, 120); openings.set(k, [...(openings.get(k) ?? []), p]); }
+  for (const same of openings.values()) if (same.length > 3) for (const p of same) p.relayed = true;
   // a short prompt beside one about look and feel, in the same session, is likely its follow-up or what it answers
   const kept = opts.all ? all : (() => {
     const bySession = new Map<string, Prompt[]>();
@@ -278,19 +304,22 @@ export function collect(opts: MineOptions = {}): Mined {
   return { prompts: kept, read: all.length, byProject: count((p) => p.project), bySource: count((p) => p.source) };
 }
 
+/** How long a file is to read. */
+export const readingSize = (chars: number) => (chars < 4000 ? "under 1k tokens" : `about ${Math.round(chars / 4000)}k tokens`);
+
 /** Where a run's files go: `<gusteau home>/mine`. */
-export const mineDir = () => join(globalHome(), "mine");
+export const mineDir = (about?: "ux" | "ui") => join(globalHome(), "mine", ...(about === "ux" ? ["ux"] : []));
 
 const cutAt = (s: string, n: number) => (n && s.length > n ? `${s.slice(0, n).trimEnd()}\n[… ${s.length - n} more characters cut: likely pasted material]` : s);
 
 /** One project's prompts as a file to read: by day and session, each numbered so a finding can cite it. */
 export function projectFile(name: string, prompts: Prompt[], cut = 2500): string {
-  const out = [`# ${name}: what the user said`, "", `${prompts.length} prompts, oldest first. Each is the user's own words, cut off where it ran long. A line marked (near) isn't about look and feel itself: it sits next to one that is, in the same session. One marked (relayed) was written by another agent passing on what the user wants: it counts only where it quotes them.`, ""];
+  const out = [`# ${name}: what the user said`, "", `${prompts.length} prompts, oldest first. Each is the user's own words, cut off where it ran long. A line marked (near) isn't about how things look or work itself: it sits next to one that is, in the same session. (ux), (ui) and (ux ui) say which its words speak of. One marked (relayed) was written by another agent passing on what the user wants: it counts only where it quotes them.`, ""];
   let head = "";
   prompts.forEach((p, i) => {
     const h = `## ${p.at.slice(0, 10) || "no date"} · ${p.source} · ${p.session.slice(0, 8)}${p.cwd ? ` · ${p.cwd}` : ""}`;
     if (h !== head) { out.push(h, ""); head = h; }
-    out.push(`[${i + 1}]${p.near ? " (near)" : ""}${p.relayed ? " (relayed)" : ""} ${cutAt(p.text, cut)}`, "");
+    out.push(`[${i + 1}]${p.near ? " (near)" : p.about ? ` (${p.about.join(" ")})` : ""}${p.relayed ? " (relayed)" : ""} ${cutAt(p.text, cut)}`, "");
   });
   return out.join("\n");
 }
@@ -299,9 +328,9 @@ export type MineResult = Mined & { dir: string; files: { project: string; file: 
 
 /** Gather the prompts and write them out for reading: a file per project, an index, and everything as JSONL. */
 export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
-  const dir = resolve(opts.out ?? mineDir());
+  const dir = resolve(opts.out ?? mineDir(opts.about));
   // the names given once are remembered for the next run
-  const me = opts.me?.length ? opts.me : readJson<{ me?: string[] } | null>(join(dir, "state.json"), null)?.me;
+  const me = opts.me?.length ? opts.me : [dir, mineDir()].map((d) => readJson<{ me?: string[] } | null>(join(d, "state.json"), null)?.me).find((x) => x?.length);
   const found = collect({ ...opts, me });
   const byProject = new Map<string, Prompt[]>();
   for (const p of found.prompts) byProject.set(p.project, [...(byProject.get(p.project) ?? []), p]);
@@ -318,15 +347,15 @@ export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
   writeJson(join(dir, "state.json"), { ranAt: new Date().toISOString(), through: last, since: opts.since ?? null, read: found.read, kept: found.prompts.length, ...(me?.length ? { me } : {}), files: written.map((w) => basename(w.file)) });
   writeText(join(dir, "index.md"), [
     "# Mined prompts", "",
-    `${found.prompts.length} prompts kept of ${found.read} read${opts.since ? `, since ${opts.since}` : ""}${opts.all ? " (all of them)" : " (the ones about look and feel, and the short replies around them)"}, from ${Object.entries(found.bySource).map(([s, n]) => `${s} ${n}`).join(", ") || "no transcripts"}.`,
+    `${found.prompts.length} prompts kept of ${found.read} read${opts.since ? `, since ${opts.since}` : ""}${opts.all ? " (all of them)" : ` (the ones about ${opts.about === "ux" ? "how things work" : opts.about === "ui" ? "look and feel" : "how things look and work"}, and the short replies around them)`}, from ${Object.entries(found.bySource).map(([s, n]) => `${s} ${n}`).join(", ") || "no transcripts"}.`,
     "", "Read each project's file and record the taste in it with `gusteau learn --project <name>` (the gusteau skill's `references/mining.md` says how). Tick a project off here when it is done.", "",
-    ...written.map((w) => `- [ ] ${w.project}: ${w.prompts} prompts, about ${Math.round(w.chars / 4000)}k tokens — ${basename(w.file)}`), "",
+    ...written.map((w) => `- [ ] ${w.project}: ${w.prompts} prompts, ${readingSize(w.chars)} — ${basename(w.file)}`), "",
   ].join("\n"));
   return { ...found, dir, files: written };
 }
 
 /** The day the last run read through, so the next can start there (`gusteau mine --new`). */
-export const lastMined = (): string | null => readJson<{ through?: string } | null>(join(mineDir(), "state.json"), null)?.through ?? null;
+export const lastMined = (about?: "ux"): string | null => readJson<{ through?: string } | null>(join(mineDir(about), "state.json"), null)?.through ?? null;
 
 /** Is there anything on this machine to mine? Which agents' transcripts are here. */
 export function sources(home = homedir()): string[] {

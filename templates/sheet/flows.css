@@ -1,0 +1,16 @@
+/* The design sheet's flows, written by `gusteau sheet init`: a strip of steps, on the sheet's own values (--d-*). */
+.d-flow { display: flex; flex-direction: column; gap: var(--d-s-4); width: 100%; min-width: 0; }
+.d-steps { list-style: none; counter-reset: step; margin: 0; padding: 0 0 var(--d-s-2); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(calc(var(--d-stage) * .72), 86%), 1fr); grid-template-rows: 1fr auto; gap: var(--d-s-2) var(--d-s-3); overflow-x: auto; scroll-snap-type: x proximity; outline: 0; }
+.d-steps:focus-visible { outline: 1px solid var(--d-accent); outline-offset: var(--d-s-1); border-radius: var(--d-r-md); }
+.d-steps > li { counter-increment: step; scroll-snap-align: start; min-width: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+/* the pieces as they are at that step, on the ground they sit on; a fixed overlay stays in its frame */
+.d-frame { position: relative; transform: translateZ(0); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--d-s-3); min-width: 0; min-height: var(--d-template); padding: var(--d-s-3); border-radius: var(--d-r-md); background: var(--d-surface); overflow: hidden; }
+.d-flow p { margin: 0; display: flex; flex-direction: column; font-size: var(--d-t-sm); }
+.d-flow p b { font-weight: 600; }
+.d-steps > li > p b::before { content: counter(step) "  "; color: var(--d-muted); font-weight: 400; white-space: pre; }
+.d-flow p span, .d-flow p small { color: var(--d-muted); font-size: inherit; }
+/* a step off the main path: it fails, they change their mind */
+.d-steps > li.aside { counter-increment: none; }
+.d-steps > li.aside > p b::before { content: none; }
+.d-steps > li.aside > .d-frame { background: transparent; box-shadow: inset 0 0 0 1px var(--d-border); }
+.d-live { display: grid; gap: var(--d-s-2); }

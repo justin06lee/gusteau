@@ -13,7 +13,8 @@ prompts. Go project by project, biggest first, and finish each before the next.
 ## 1. Gather
 
 ```sh
-gusteau mine                 # every prompt about look and feel, a file per project, in ~/.gusteau/mine/
+gusteau mine                 # every prompt about how things look or work, a file per project, in ~/.gusteau/mine/
+gusteau mine --about ux      # only how things work, in ~/.gusteau/mine/ux/ (an earlier read stays as it is)
 gusteau mine --new           # only what was said since the last run
 gusteau mine --all           # every prompt, when the filtered ones lack context
 gusteau mine --me <name,handle>   # what the user is called; remembered for later runs
@@ -31,6 +32,11 @@ another agent wrote `(relayed)`: one that opens "(name, for name)", is set out
 like a report, or speaks of the user by name. Pass `--me` with the names the
 user goes by, so those are caught. A relayed prompt counts only where it
 quotes the user.
+
+Each prompt is marked `(ui)`, `(ux)` or both. A database read before 0.9 was read
+for looks only: read it again with `--about ux`, and record only how things
+work. Its taste in looks is already there, so add the links (`gusteau edit
+<id or topic> --serves <topic>`) instead of learning a look twice.
 
 A later `gusteau mine` writes the folder again, ticks and all. Finish the read
 before running it again, and use `--new` after that.
@@ -72,6 +78,12 @@ for a note on the design sheet (`learning.md`):
   separate by tone", "it should fade, never pop"). Record it.
 - **A rejection** is something tried and turned down ("nah, take the gradient
   off"). Record it with what they chose instead.
+- **How it works** is said as a complaint more often than a wish: "why did it
+  scroll", "I had to click three times", "it lost my message", "don't ask me".
+  Record what they want to happen, `--side ux --moment <moment>`, and the look
+  that carries it, if they gave one, as its own pref with `--serves`. A broken
+  thing ("the button does nothing") is a bug, not taste, unless they say how it
+  should have been.
 - **A reference** ("make it like Linear", "like the sidebar in atlas") says what
   they hold up as right. Record the quality they named, and `--see` where it
   is done right when it is one of their own projects.
@@ -134,6 +146,8 @@ gusteau prefs --scope global         # everywhere
 gusteau prefs --scope type --type <type>
 gusteau projects                     # every project, its type, how many prefs it holds
 gusteau candidates                   # held in two projects, but something holds it back
+gusteau map --project <name>         # each behaviour with its look; --gaps for what is missing
+gusteau prefs --side unsorted        # what nothing says is about looks or about how it works
 gusteau brief --project <name>       # what an agent building there will now read
 ```
 

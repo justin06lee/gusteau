@@ -23,6 +23,8 @@ one note at a time, not in a batch afterwards.
 | "looks great! maybe a touch taller though" | Praise with a fix | Do the fix. The praise still confirms what you applied. |
 | "build what i drew", "in general …", "every project" | Taste for everything | `--scope global` |
 | "on any website", "harnesses should never …" | Taste for a type of thing | `--scope type` |
+| "why do I have to press save", "don't ask me, just do it", "I lost what I typed" | How it works | Fix it, and `learn --side ux --moment <moment> --topic <topic>`: a complaint about what happened is nearly always taste |
+| "when it fails just put a small line under it" | A behaviour and its look | Two `learn`s: the behaviour (`--side ux --moment fail --topic fail.inline`), then the look (`--serves fail.inline`) |
 | Questions ("is that broken or is it just the sample?") | A question | Answer it in the thread |
 
 ## Writing it down
@@ -43,6 +45,14 @@ one note at a time, not in a batch afterwards.
   `feedback.every-action`, `surfaces.tonal`, `nav.barely-there`,
   `layout.empty-space-ok`. Topics are how the same taste is recognised across
   projects, so name the idea, not the project.
+- **`--side`** is `ux` (how it works), `ui` (how it looks) or `work` (how to
+  work with them). Pass it for `ux`, with `--moment`. A topic that starts with
+  a moment (`undo.misclick`, `wait.skeleton`) or with `work.` says it by
+  itself.
+- **`--serves`**, on a look, names the behaviour it carries: that pref's topic,
+  or a moment. It is how the next project knows not only what should happen but
+  how it shows. When `learn` says "no look carries it yet", listen for the look
+  in the user's next notes. `ux.md` has the whole of it.
 - **One pref per idea.** A note with three ideas is three `learn`s. A note that
   restates a kept pref is `--supports`.
 
@@ -69,6 +79,8 @@ Taste is recorded in the project by default. gusteau moves it:
   (`--scope type --type <type>` for one type). `gusteau candidates` lists
   taste held in two or more projects that something is holding back.
   `gusteau promote <id>` makes one global by hand.
+- `gusteau edit <topic> --side ux --moment <moment>` sorts a topic everywhere it
+  is kept; `gusteau prefs --side unsorted` lists what nothing sorts yet.
 - `gusteau edit <id>` puts a pref right (wording, `--topic`, `--why`, `--see`)
   and keeps its evidence. `gusteau forget <id>` takes away one recorded by
   mistake (a rejection too: `gusteau rejections` lists them). Neither is for
