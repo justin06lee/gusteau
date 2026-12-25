@@ -36,9 +36,14 @@ function held(root: string) {
   };
 }
 
-/** What a project's prefs say, set out as how it works (each behaviour with the look that carries it) and the rest. */
-function sides(prefs: Pref[], ux: boolean, ui: boolean, from?: string): { works: string[]; looks: string[] } {
-  const map = uxMap(prefs), works: string[] = [];
+/**
+ * What a project's prefs say, set out as how it works (each behaviour with the look that carries it) and the rest.
+ * A look there may carry a behaviour kept wider than the project: the behaviour is said with it.
+ */
+function sides(prefs: Pref[], ux: boolean, ui: boolean, root: string, from?: string): { works: string[]; looks: string[] } {
+  const mine = new Set(prefs.map((p) => p.id));
+  const wider = [...loadPrefs("type", root), ...loadPrefs("global")].filter((p) => isActive(p) && isSide("ux")(p) && !prefs.some((q) => q.topic && q.topic === p.topic && isSide("ux")(q)));
+  const map = uxMap([...prefs, ...wider]).map((m) => ({ ...m, rows: m.rows.filter((r) => mine.has(r.ux.id) || r.ui.length) })), works: string[] = [];
   const carried = new Set(map.flatMap((m) => [...m.rows.flatMap((r) => r.ui), ...m.ui]).map((p) => p.id));
   for (const m of map) {
     for (const r of m.rows) works.push(`${prefLine(r.ux, from)} (${m.moment.name})`, ...r.ui.map((p) => `  - shows as: ${prefLine(p, from).slice(2)}`));
@@ -78,7 +83,7 @@ export function tasteOf(ref: string, only: Part[] = [...PARTS]): string | null {
     for (const p of platforms) { const t = loadTokens(p.root); if (t) add(`Tokens, ${p.name}`, [`- ${summarizeTokens(t)}`, `- colors: ${Object.entries(t.color).map(([k, v]) => `${k} ${v}`).join(", ")}`]); }
   }
   if (has("prefs")) {
-    const said = (prefs: Pref[], on = "") => { const s = sides(prefs, ux, ui); add(`How it works${on}`, s.works); add(`${ui && !ux ? "How it looks" : "What the user said of it"}${on}`, s.looks); };
+    const said = (prefs: Pref[], on = "") => { const s = sides(prefs, ux, ui, root); add(`How it works${on}`, s.works); add(`${ui && !ux ? "How it looks" : "What the user said of it"}${on}`, s.looks); };
     said(own.prefs);
     for (const p of platforms) said(loadPrefs("platform", p.root).filter(isActive).sort(byStrength), `, on ${p.name}`);
   }
@@ -106,7 +111,7 @@ export function drawnFrom(ref: string): string[] {
   return [
     ...(type ? [`- It is ${/^[aeiou]/.test(type) ? "an" : "a"} ${type}.`] : []),
     ...(own.tokens ? [`- Its tokens: ${summarizeTokens(own.tokens)}`] : []),
-    ...(({ works, looks }) => [...works, ...looks])(sides(own.prefs, true, true, hit.name)),
+    ...(({ works, looks }) => [...works, ...looks])(sides(own.prefs, true, true, hit.root, hit.name)),
     ...own.rejections.map((r) => `- turned down there: ${r.tried}${r.instead ? ` (went with ${r.instead})` : ""}`),
     `- \`gusteau like ${ref}\` has all of it, with where its code and design sheet are. Take what fits; this project's own taste comes first.`,
   ];

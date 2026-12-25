@@ -85,6 +85,10 @@ describe("the map: one behaviour, and the look that carries it", () => {
     expect(gaps.unshown).toEqual([]);
     expect(gaps.moments.map((m) => m.name)).toContain("fail");
     expect(gaps.moments.map((m) => m.name)).not.toContain("wait");
+    // a look for a behaviour nobody kept is said, not dropped
+    const lost = observe({ says: "It folds away", serves: ["respond.gone"] }, app).pref;
+    const held = Object.values(effectivePrefs(app)).flat();
+    expect(uxGaps(uxMap(held), held).adrift.map((g) => [g.ui.id, g.to])).toEqual([[lost.id, "respond.gone"]]);
   });
 
   test("the brief says how it works first, by moment, each with its look, and the look isn't said twice", () => {
@@ -165,6 +169,13 @@ describe("the map: one behaviour, and the look that carries it", () => {
     expect(all).toContain("Escape closes");
     expect(all).toContain("Paper, not steel");
     expect(all.match(/It sinks back/g)).toHaveLength(1);
+    // a look for something wanted everywhere is shown with it, though the project never said it itself
+    observe({ says: "Nothing is ever lost", topic: "undo.nothing-lost", scope: "global" }, a);
+    observe({ says: "Bold wins everywhere", topic: "undo.unrelated", scope: "global" }, a);
+    observe({ says: "A row slides back in", serves: ["undo.nothing-lost"] }, a);
+    const wide = tasteOf("atlas", ["ux"])!;
+    expect(wide).toContain("- Nothing is ever lost (undo)\n  - shows as: A row slides back in");
+    expect(wide).not.toContain("Bold wins everywhere");
   });
 
   test("approving a flow confirms taste kept at any level", () => {

@@ -10,7 +10,7 @@ import type { Failure } from "./tokens";
  */
 const EXT = /\.(jsx|tsx|js|ts|vue|svelte|astro|html)$/;
 const IGNORE = "gusteau-ignore";
-const DIALOG = /(?<![\w.$])(?:(?:window|globalThis)\.)?(alert|confirm|prompt)\s*\(/g;
+const DIALOG = /(?<![\w.$])(?:(?:window|globalThis)\.)?(alert|confirm|prompt)\((?!\?)/g;
 const CLICKS = /<(div|span|li|img|p|section|article|tr|td|figure|i|b|small)\b/g;
 
 export function lintBehaviour(root: string, skip: string[] = [], apart: string[] = []): Failure[] {

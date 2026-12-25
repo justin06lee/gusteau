@@ -20,7 +20,7 @@ import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
 import { initSheet, serveSheet, sheetTemplate, STACKS, type Stack } from "./core/sheet";
 import { flows, formatFlows } from "./core/flows";
 import { loadMoments, momentNamed, saveMoment } from "./core/moments";
-import { formatMap, formatMoment, isSide, momentOf, sideOf, SIDES, uxGaps, uxMap, type Side } from "./core/ux";
+import { formatMap, formatMoment, isSide, momentOf, mapJson, sideOf, SIDES, unkept, uxMap, type Side } from "./core/ux";
 import { audit, formatAudit } from "./core/audit";
 import { projectName } from "./core/project";
 import { primer, PRIMERS } from "./core/primers";
@@ -284,7 +284,9 @@ switch (cmd) {
       if (l.superseded) console.log(`  ${l.superseded.status === "superseded" ? "replaces" : "goes against"} ${l.superseded.id} "${l.superseded.says}"`);
       for (const p of l.conflicts) console.log(`  may conflict: ${prefLine(p)}  (a change of mind? gusteau replace ${p.id} ${l.pref.id}; --replaces ${p.id} next time)`);
       for (const p of l.similar) console.log(`  similar: ${prefLine(p)}  (add to it with --supports ${p.id})`);
-      if (o.says && sideOf(l.pref).side === "ux" && !uxMap(Object.values(effectivePrefs(root)).flat()).some((m) => m.rows.some((r) => r.ux.id === l.pref.id && r.ui.length)))
+      const held = o.says ? Object.values(effectivePrefs(root)).flat() : [];
+      for (const s of o.says ? unkept(l.pref, held) : []) console.log(`  no behaviour is kept on ${s} here: learn it with --side ux --topic ${s}, or name another (gusteau map)`);
+      if (o.says && sideOf(l.pref).side === "ux" && !uxMap(held).some((m) => m.rows.some((r) => r.ux.id === l.pref.id && r.ui.length)))
         console.log(l.pref.topic ? `  no look carries it yet: when they say or approve how it shows, keep that with --serves ${l.pref.topic}` : `  give it a --topic, so the look that carries it can name it`);
       for (const p of l.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
       for (const p of l.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
@@ -314,14 +316,15 @@ switch (cmd) {
     break;
   }
   case "map": {
-    let map = uxMap(Object.values(effectivePrefs(root)).flat());
+    const held = Object.values(effectivePrefs(root)).flat();
+    let map = uxMap(held);
     if (args[0]) {
       const m = momentNamed(args[0]);
       map = m ? map.filter((x) => x.moment.name === m.name) : map.map((x) => ({ ...x, rows: x.rows.filter((r) => r.ux.topic === args[0] || r.ux.id === args[0]), ui: [] })).filter((x) => x.rows.length);
       if (!map.length) fail(`no moment or behaviour "${args[0]}": gusteau map lists them`);
     }
-    if (o.json) { console.log(JSON.stringify({ moments: map.filter((m) => m.rows.length || m.ui.length), gaps: { moments: uxGaps(map).moments.map((m) => m.name), unshown: uxGaps(map).unshown.map((p) => p.id) } }, null, 2)); break; }
-    console.log(formatMap(map, { gaps: o.gaps }) || "every moment has taste, and every behaviour a look");
+    if (o.json) { console.log(mapJson(map, held)); break; }
+    console.log(formatMap(map, { gaps: o.gaps && !args[0], prefs: args[0] ? [] : held }) || "every moment has taste, and every behaviour a look");
     break;
   }
   case "moments": {

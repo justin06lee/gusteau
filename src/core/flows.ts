@@ -131,7 +131,7 @@ const QUESTION: Record<string, string> = { fail: "what shows when it fails?", un
 /** `gusteau flows`, as a reader wants it. */
 export function formatFlows(f: Flows, name: string): string {
   if (!f.acts.length && !f.flows.length) return `${name}: nothing found that is done in it (no form, removal, or anything that loads)`;
-  const out = [`${name}: ${f.flows.length ? `${f.flows.length} flow${f.flows.length === 1 ? "" : "s"} on the design sheet, through ${f.acts.length - f.missing.length} of ${f.acts.length} pieces something is done with.` : `${f.acts.length} pieces something is done with, and no flow on the design sheet yet.${f.sheet ? "" : " There is no sheet either: gusteau sheet init."}`}`];
+  const out = [`${name}: ${f.flows.length ? `${f.flows.length} flow${f.flows.length === 1 ? "" : "s"} on the design sheet${f.acts.length ? `, through ${f.acts.length - f.missing.length} of ${f.acts.length} pieces something is done with` : ""}.` : `${f.acts.length} pieces something is done with, and no flow on the design sheet yet.${f.sheet ? "" : " There is no sheet either: gusteau sheet init."}`}`];
   if (f.flows.length) out.push("", ...f.flows.map((x) => `  ${x.id.padEnd(28)} ${x.steps} step${x.steps === 1 ? "" : "s"}${x.moments.length ? `  ${x.moments.join(", ")}` : ""}`));
   if (f.missing.length) out.push("", `No flow walks through (${f.missing.length}):`, ...f.missing.map((a) => `  ${a.name.padEnd(28)} ${a.moments.join(", ").padEnd(20)} ${a.file}`));
   const open = f.acts.filter((a) => a.open.length && !a.skipped);
@@ -139,6 +139,6 @@ export function formatFlows(f: Flows, name: string): string {
   const skipped = f.acts.filter((a) => a.skipped);
   if (skipped.length) out.push("", `Left out on purpose: ${skipped.map((a) => `${a.name} (${a.skipped})`).join("; ")}`);
   if (f.stub.length) out.push("", `Flows with fewer than two steps: ${f.stub.join(", ")}`);
-  if (f.flows.length && !f.missing.length && !f.stub.length) out.push("", "Every piece something is done with is in a flow. Now do each one yourself, in the app.");
+  if (f.flows.length && !f.missing.length && !f.stub.length) out.push("", `${f.acts.length ? "Every piece something is done with is in a flow. Now do" : "Do"} each one yourself, in the app.`);
   return out.join("\n");
 }

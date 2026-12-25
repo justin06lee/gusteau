@@ -57,17 +57,24 @@ export function uxMap(prefs: Pref[]): MomentTaste[] {
   });
 }
 
-/** Moments nothing is settled for, and behaviours with no look of their own yet. */
-export const uxGaps = (map: MomentTaste[]) => ({
+/** What a look says it carries that nothing here keeps: no moment by that name, and no behaviour on that topic. */
+export function unkept(p: Pref, prefs: Pref[], moments = loadMoments()): string[] {
+  const ux = prefs.filter(isSide("ux", moments));
+  return (p.serves ?? []).filter((s) => !momentNamed(s, moments) && !ux.some((x) => x.id === s || x.topic === s));
+}
+
+/** Moments nothing is settled for, behaviours with no look of their own yet, and looks for a behaviour nothing keeps. */
+export const uxGaps = (map: MomentTaste[], prefs: Pref[] = []) => ({
+  adrift: prefs.flatMap((p) => unkept(p, prefs).map((to) => ({ ui: p, to }))),
   moments: map.filter((m) => !m.rows.length && !m.ui.length).map((m) => m.moment),
   unshown: map.flatMap((m) => m.rows.filter((r) => !r.ui.length).map((r) => r.ux)),
 });
 
 /** `gusteau map`: behaviour to look, as a reader wants it. */
-export function formatMap(map: MomentTaste[], opts: { gaps?: boolean } = {}): string {
+export function formatMap(map: MomentTaste[], opts: { gaps?: boolean; prefs?: Pref[] } = {}): string {
   const at = (p: Pref) => (p.scope === "global" ? "" : ` (${p.scope === "type" ? p.type : p.scope})`);
   const out: string[] = [];
-  const gaps = uxGaps(map);
+  const gaps = uxGaps(map, opts.prefs);
   if (!opts.gaps)
     for (const m of map.filter((m) => m.rows.length || m.ui.length)) {
       out.push(`${m.moment.name}: ${m.moment.is}`);
@@ -79,8 +86,15 @@ export function formatMap(map: MomentTaste[], opts: { gaps?: boolean } = {}): st
       out.push("");
     }
   else if (gaps.unshown.length) out.push("behaviours with no look kept for them:", ...gaps.unshown.map((p) => `  ${p.id}  ${p.says}${at(p)}`), "");
+  if (gaps.adrift.length) out.push("looks for a behaviour nothing keeps (learn it with --side ux --topic, or put the look right with gusteau edit --serves):", ...gaps.adrift.map((g) => `  ${g.ui.id}  ${g.ui.says}${at(g.ui)}  for ${g.to}`), "");
   if (gaps.moments.length) out.push(`nothing settled for: ${gaps.moments.map((m) => m.name).join(", ")}  (gusteau moments <name>: what each has to answer, and the usual UI)`);
   return out.join("\n").trimEnd();
+}
+
+/** The map for a program: the moments that hold something, and what is missing. */
+export function mapJson(map: MomentTaste[], prefs: Pref[]): string {
+  const gaps = uxGaps(map, prefs);
+  return JSON.stringify({ moments: map.filter((m) => m.rows.length || m.ui.length), gaps: { moments: gaps.moments.map((m) => m.name), unshown: gaps.unshown.map((p) => p.id), adrift: gaps.adrift.map((g) => ({ id: g.ui.id, serves: g.to })) } }, null, 2);
 }
 
 /** A moment, whole: what it is, what a design has to answer there, and the UI that usually carries it. */
