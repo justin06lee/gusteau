@@ -11,9 +11,9 @@ import { addRejection, effectiveRejections, forgetRejection, loadRejections } fr
 import { demote, editPref, editTopic, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, effectivePrefs, observe, promote, replacePref, support, type Edit, type Pref, type Scope, type Strength } from "./core/prefs";
 import { existsSync as there } from "node:fs";
 import { resolve as abs, join as joined } from "node:path";
-import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, type Form } from "./core/project";
+import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, tasteRoot, type Form } from "./core/project";
 import { keepLike, listProjects, PARTS, tasteOf, type Part } from "./core/like";
-import { lastMined, mine, sources } from "./core/mine";
+import { readingSize, lastMined, mine, sources } from "./core/mine";
 import { loadTypes, saveType, setType, typeOf } from "./core/types";
 import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
@@ -123,6 +123,8 @@ try {
   // a project by name: one gusteau knows, or (when taste is being recorded) a profile made for it in gusteau's home
   if (o.project && cmd !== "projects") root = findProject(o.project)?.root ?? (["learn", "reject", "type"].includes(cmd ?? "") ? projectByName(o.project) : fail(`no project "${o.project}": gusteau projects lists the ones known`));
   root = resolveRoot(root, o.platform);
+  // these read or write taste, which for a folder gusteau isn't set up in is kept in its home
+  if (!o.project && ["brief", "learn", "reject", "prefs", "rejections", "map", "type", "like", "edit", "forget", "replace"].includes(cmd ?? "")) root = tasteRoot(root);
 } catch (e) { fail((e as Error).message); }
 /** A product with platforms and none chosen: each platform, by name. */
 const each = () => (!o.platform && !platformOf(root) ? platformRoots(root) : []);
@@ -234,7 +236,7 @@ switch (cmd) {
     if (o.json) { console.log(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); break; }
     if (!r.read) { console.log(`no prompts found${since ? ` since ${since}` : ""}: looked for ${sources().join(", ") || "Claude Code, Codex, Grok, OpenCode and Gemini CLI transcripts, and found none"}`); break; }
     console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : o.about === "ux" ? " about how things work" : o.about === "ui" ? " about look and feel" : " about how things look and work"}`);
-    for (const f of r.files.slice(0, 40)) console.log(`  ${String(f.prompts).padStart(4)}  ${f.project.padEnd(24)} ~${Math.round(f.chars / 4000)}k tokens`);
+    for (const f of r.files.slice(0, 40)) console.log(`  ${String(f.prompts).padStart(4)}  ${f.project.padEnd(24)} ${readingSize(f.chars)}`);
     if (r.files.length > 40) console.log(`  … ${r.files.length - 40} more projects`);
     console.log(`wrote ${r.dir}: index.md, a file per project, prompts.jsonl\nnext: read each file and record the taste in it (the skill's references/mining.md says how)`);
     break;

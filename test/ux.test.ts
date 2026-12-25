@@ -11,6 +11,7 @@ import { tasteOf } from "../src/core/like";
 import { designScore, mine, uxScore } from "../src/core/mine";
 import { loadMoments, momentNamed, saveMoment } from "../src/core/moments";
 import { editPref, editTopic, effectivePrefs, loadPrefs, observe, type Pref } from "../src/core/prefs";
+import { findProject, loadProject, projectByName, tasteRoot } from "../src/core/project";
 import { addPlatform } from "../src/core/platform";
 import { inbox, reply } from "../src/core/review";
 import { initSheet, sheetTemplate } from "../src/core/sheet";
@@ -312,5 +313,49 @@ describe("mining for how things work", () => {
     expect(readFileSync(ux.files[0]!.file, "utf8")).toContain("(ux) it should just retry");
     // the first read's files are still there, ticks and all
     expect(existsSync(all.files[0]!.file)).toBe(true);
+  });
+
+  test("agents and scripts are told from the user: a name given once, whose message it is, an opening sent over and over", () => {
+    const home = tmp();
+    const say = (text: string, i: number) => JSON.stringify({ type: "user", cwd: "/gone/github.com/sam/atlas", sessionId: "s" + i, timestamp: `2026-10-01T10:00:${String(i).padStart(2, "0")}Z`, message: { content: text } });
+    const job = "Make exactly one picture with your drawing tool. Use the text below exactly as it is written, and attach the picture I give you, then save it. ".padEnd(210, "x");
+    put(home, { ".claude/projects/x/s.jsonl": [
+      say("the sidebar should be darker, says Sam", 1), say("From otto (PM): the button should undo when pressed", 2), say("from the sidebar you should be able to undo when you click", 3),
+      ...[4, 5, 6, 7].map((i) => say(`${job} button ${i}`, i)),
+    ].join("\n") });
+    mine({ home, me: ["Sam"] });
+    const by = (about?: "ux") => Object.fromEntries(mine({ home, about }).prompts.map((p) => [p.text.slice(0, 12), !!p.relayed]));
+    expect(by()).toEqual({ "the sidebar ": true, "From otto (P": true, "from the sid": false, "Make exactly": true });
+    // the ux read has a folder of its own, and still knows the name
+    expect(by("ux")).toMatchObject({ "From otto (P": true });
+    expect(JSON.parse(readFileSync(join(process.env.GUSTEAU_HOME!, "mine/ux/state.json"), "utf8")).me).toEqual(["Sam"]);
+  });
+});
+
+describe("one project's taste is in one place", () => {
+  test("from inside a folder gusteau isn't set up in, its taste is the profile's; a folder of its own takes the profile in", () => {
+    const code = join(tmp(), "atlas"); mkdirSync(code);
+    const profile = projectByName("atlas", code);
+    writeFileSync(join(profile, ".gusteau/project.yaml"), `name: atlas\nhome: ${code}\ntype: app\n`);
+    observe({ says: "Undo is always there", topic: "undo.always" }, profile);
+    expect(tasteRoot(code)).toBe(profile);
+    expect(compileBrief(tasteRoot(code))).toContain("Undo is always there");
+    expect(existsSync(join(code, ".gusteau"))).toBe(false);
+    expect(tasteRoot(join(code, ".."))).toBe(join(code, ".."));
+    // an agent recorded something in the folder itself, as it used to go
+    observe({ says: "It stays where I left it", topic: "return.place" }, code);
+    expect(tasteRoot(code)).toBe(code);
+    expect(loadPrefs("project", code).map((p) => p.says).sort()).toEqual(["It stays where I left it", "Undo is always there"]);
+    expect(loadProject(code).type).toBe("app");
+    expect(existsSync(profile)).toBe(false);
+    expect(findProject("atlas")!.root).toBe(code);
+  });
+
+  test("init takes in a profile without losing what the folder already had", () => {
+    const code = join(tmp(), "quill"); mkdirSync(code);
+    observe({ says: "Kept by name", topic: "a.b" }, projectByName("quill"));
+    observe({ says: "Kept in the folder", topic: "c.d" }, code);
+    initProject(code, "a reader", { name: "quill" });
+    expect(loadPrefs("project", code).map((p) => p.says).sort()).toEqual(["Kept by name", "Kept in the folder"]);
   });
 });

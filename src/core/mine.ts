@@ -74,16 +74,18 @@ export function cleanPrompt(raw: string): string {
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
-const HARNESS_LINE = /^(↻ |↩ |Carry on from where it leaves off, now|That is .{1,40}'s answer to the message you sent|It interrupted you: |Your next message bears on these earlier exchanges)/;
+const HARNESS_LINE = /^(↻ |↩ |Carry on from where it leaves off, now|That is .{1,40}'s answer to the message you sent|It interrupted you: |This came from another agent working in ruri|ruri was restarted while |The user stopped .{1,40}'s turn on your message|You sent it for .{1,40}'s message|Your next message bears on these earlier exchanges)/;
 
 /** Lines that are a harness or another agent talking, not the user. */
 const NOT_THE_USER = /^(Caveat:|\[Request interrupted|This session is being continued|Hi,? (this is|it'?s) the .{1,40} chat|From the .{1,40} chat|[\w.-]{2,24} here[.,:]|<[a-z-]+:|\/[\w:-]+$)/;
 
 /** A prompt that opens by saying whose behalf it is on: "(otto, for Sam) …". */
 const RELAY = /^\(\s*[\w .-]{2,24}, for [\w .-]{2,24}[,)]/;
+/** …or whom it is from: "From otto (for Sam): …", "Resending from otto …". */
+const FROM = /^(?:Resending\b.{0,80}?|Addendum |Also |More |Direction |Feedback )?[Ff]rom (?!the\b|my\b|this\b|now\b|what\b|here\b|there\b|git\b)[\w'-]{2,24}(?:'s chat)?(?: \([^)\n]{0,60}\))?[:.,]/;
 /** Does this prompt speak of the user by name? Then someone else wrote it. A name inside a path, a handle or an address doesn't count. */
 export function relayed(text: string, me: string[] = []): boolean {
-  if (RELAY.test(text)) return true;
+  if (RELAY.test(text) || FROM.test(text)) return true;
   // set out like a report (a table, bold labels, code spans throughout): an agent's answer, delivered as a prompt
   if (/^\|.+\|\s*\n\|[\s:|-]+\|\s*$/m.test(text) || (text.match(/\*\*[^*\n]{2,60}\*\*/g) ?? []).length >= 3 || (text.match(/`[^`\n]{2,60}`/g) ?? []).length >= 6) return true;
   return me.filter(Boolean).some((n) => new RegExp(`(?<![\\w./@-])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w|[./@-]\\w)`).test(text));
@@ -281,6 +283,10 @@ export function collect(opts: MineOptions = {}): Mined {
     all.push({ ...r, text: said, project, ...about(said, opts.about), ...(relayed(said, opts.me) ? { relayed: true as const } : {}) });
   }
   all.sort((a, b) => a.at.localeCompare(b.at));
+  // the same long opening over and over in one project is a script sending prompts, not a person
+  const openings = new Map<string, Prompt[]>();
+  for (const p of all) if (p.text.length > 200) { const k = p.project + "\n" + p.text.slice(0, 120); openings.set(k, [...(openings.get(k) ?? []), p]); }
+  for (const same of openings.values()) if (same.length > 3) for (const p of same) p.relayed = true;
   // a short prompt beside one about look and feel, in the same session, is likely its follow-up or what it answers
   const kept = opts.all ? all : (() => {
     const bySession = new Map<string, Prompt[]>();
@@ -297,6 +303,9 @@ export function collect(opts: MineOptions = {}): Mined {
   const count = (key: (p: Prompt) => string) => kept.reduce<Record<string, number>>((m, p) => ((m[key(p)] = (m[key(p)] ?? 0) + 1), m), {});
   return { prompts: kept, read: all.length, byProject: count((p) => p.project), bySource: count((p) => p.source) };
 }
+
+/** How long a file is to read. */
+export const readingSize = (chars: number) => (chars < 4000 ? "under 1k tokens" : `about ${Math.round(chars / 4000)}k tokens`);
 
 /** Where a run's files go: `<gusteau home>/mine`. */
 export const mineDir = (about?: "ux" | "ui") => join(globalHome(), "mine", ...(about === "ux" ? ["ux"] : []));
@@ -321,7 +330,7 @@ export type MineResult = Mined & { dir: string; files: { project: string; file: 
 export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
   const dir = resolve(opts.out ?? mineDir(opts.about));
   // the names given once are remembered for the next run
-  const me = opts.me?.length ? opts.me : readJson<{ me?: string[] } | null>(join(dir, "state.json"), null)?.me;
+  const me = opts.me?.length ? opts.me : [dir, mineDir()].map((d) => readJson<{ me?: string[] } | null>(join(d, "state.json"), null)?.me).find((x) => x?.length);
   const found = collect({ ...opts, me });
   const byProject = new Map<string, Prompt[]>();
   for (const p of found.prompts) byProject.set(p.project, [...(byProject.get(p.project) ?? []), p]);
@@ -340,7 +349,7 @@ export function mine(opts: MineOptions & { out?: string } = {}): MineResult {
     "# Mined prompts", "",
     `${found.prompts.length} prompts kept of ${found.read} read${opts.since ? `, since ${opts.since}` : ""}${opts.all ? " (all of them)" : ` (the ones about ${opts.about === "ux" ? "how things work" : opts.about === "ui" ? "look and feel" : "how things look and work"}, and the short replies around them)`}, from ${Object.entries(found.bySource).map(([s, n]) => `${s} ${n}`).join(", ") || "no transcripts"}.`,
     "", "Read each project's file and record the taste in it with `gusteau learn --project <name>` (the gusteau skill's `references/mining.md` says how). Tick a project off here when it is done.", "",
-    ...written.map((w) => `- [ ] ${w.project}: ${w.prompts} prompts, about ${Math.round(w.chars / 4000)}k tokens — ${basename(w.file)}`), "",
+    ...written.map((w) => `- [ ] ${w.project}: ${w.prompts} prompts, ${readingSize(w.chars)} — ${basename(w.file)}`), "",
   ].join("\n"));
   return { ...found, dir, files: written };
 }

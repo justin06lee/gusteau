@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { globalHome, projectDir, readJson, readYaml, slugify, writeYaml } from "./store";
@@ -201,3 +201,40 @@ export function profileFor(name: string): string | null {
 
 /** A path from the product to a platform, as project.yaml keeps it. */
 export const relFrom = (from: string, to: string) => relative(from, to) || ".";
+
+/** The profile kept in gusteau's home for the project whose code is in this folder. */
+const profileOf = (folder: string): string | null =>
+  knownProjects().find((k) => isProfile(k.root) && loadProject(k.root).home && resolve(loadProject(k.root).home!) === resolve(folder))?.root ?? null;
+
+/**
+ * Where a folder's taste is kept: the folder itself, or, when gusteau isn't set up there, the profile its home
+ * holds for it. A folder that got a `.gusteau/` of its own beside a profile takes the profile in: one project's
+ * taste is never in two places.
+ */
+export function tasteRoot(folder: string): string {
+  if (isProfile(folder)) return folder;
+  const profile = profileOf(folder);
+  if (!profile) return folder;
+  if (!existsSync(join(folder, ".gusteau"))) return profile;
+  adoptProfile(profile, folder);
+  return folder;
+}
+
+/**
+ * A profile gusteau's home kept becomes the project's own: its prefs and rejections move into the project's
+ * `.gusteau/`, beside any already there, its type comes along, and the registry points here. Returns how many prefs
+ * the project then holds.
+ */
+export function adoptProfile(profile: string, root: string): number | null {
+  if (resolve(profile) === resolve(root)) return null;
+  const from = projectDir(profile), to = projectDir(root);
+  for (const f of ["prefs.yaml", "rejections.yaml"]) {
+    const kept = readYaml<{ id: string }[] | null>(join(from, f), []) ?? [], here = readYaml<{ id: string }[] | null>(join(to, f), []) ?? [];
+    if (kept.length) writeYaml(join(to, f), [...kept, ...here.filter((x) => !kept.some((k) => k.id === x.id))]);
+  }
+  const { type, kind, like } = loadProject(profile), now = loadProject(root);
+  rmSync(profile, { recursive: true, force: true });
+  writeYaml(registryPath(), readYaml<Known[]>(registryPath(), []).filter((p) => resolve(p.root) !== resolve(profile)));
+  saveProject({ ...(type && !now.type ? { type } : {}), ...(kind && !now.kind ? { kind } : {}), ...(like && !now.like ? { like } : {}) }, root); // registers this folder
+  return readYaml<unknown[]>(join(to, "prefs.yaml"), []).length;
+}

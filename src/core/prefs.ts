@@ -310,7 +310,7 @@ export function editTopic(topic: string, e: Omit<Edit, "says" | "why" | "instead
 }
 
 /** Every place taste is kept, as [scope, folder, type], each file once. */
-const everywhere = (root: string): [Scope, string | undefined, string | undefined][] => ([
+export const everywhere = (root: string): [Scope, string | undefined, string | undefined][] => ([
   ["global", undefined, undefined],
   ...tastedTypes().map((t) => ["type", undefined, t] as [Scope, undefined, string]),
   ...[...new Set([...knownProjects().map((k) => k.root), productRoot(root)])].flatMap((k) => [["project", k, undefined], ...platformRoots(k).map((p) => ["platform", p.root, undefined])] as [Scope, string, undefined][]),

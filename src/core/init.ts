@@ -3,7 +3,7 @@ import { basename, join, resolve } from "node:path";
 import { summarizeTokens } from "./brief";
 import { kindFrom, saveKind, type Kind } from "./kind";
 import { isActive, loadPrefs } from "./prefs";
-import { findProject, loadProject, profileFor, saveProject } from "./project";
+import { adoptProfile, findProject, loadProject, profileFor, saveProject } from "./project";
 import { loadRules } from "./rules";
 import { projectDir, readYaml, writeJson, writeText, writeYaml, globalHome } from "./store";
 import { fontReason, generateTokens, loadTokens, remember, type Tokens } from "./tokens";
@@ -63,29 +63,11 @@ export function initProject(root: string, request: string, opts: { name?: string
     `**Why:** ${fonts}`, "",
   ].join("\n"));
   // taste kept for this project before it was set up (read from old conversations) moves in with it
-  const adopted = adoptProfile(name, root);
+  const profile = profileFor(name), adopted = profile ? adoptProfile(profile, root) : null;
   if (adopted == null && !existsSync(join(dir, "prefs.yaml"))) writeYaml(join(dir, "prefs.yaml"), []);
 
   remember({ project: name, root, fonts: [tokens.font.heading, tokens.font.body, tokens.font.mono], accentHue: hueOf(tokens.color.accent), at: new Date().toISOString() });
   return { dir, tokens, fonts, kind, type: loadProject(root).type, like: opts.like, ...(adopted != null ? { adopted } : {}) };
-}
-
-/**
- * A profile gusteau's home kept for a project by this name becomes the project's own: its prefs and rejections
- * move into the new `.gusteau/`, its type comes along, and the registry points here. Returns how many prefs moved.
- */
-function adoptProfile(name: string, root: string): number | null {
-  const profile = profileFor(name);
-  if (!profile || resolve(profile) === resolve(root)) return null;
-  const from = projectDir(profile), to = projectDir(root);
-  for (const f of ["prefs.yaml", "rejections.yaml"]) if (existsSync(join(from, f)) && (!existsSync(join(to, f)) || readYaml<unknown[]>(join(to, f), []).length === 0)) cpSync(join(from, f), join(to, f));
-  const kept = loadProject(profile);
-  if (kept.type && !loadProject(root).type) saveProject({ type: kept.type }, root);
-  rmSync(profile, { recursive: true, force: true });
-  const registry = join(globalHome(), "projects.yaml");
-  writeYaml(registry, readYaml<{ name: string; root: string }[]>(registry, []).filter((p) => resolve(p.root) !== resolve(profile)));
-  saveProject({}, root); // registers this folder
-  return readYaml<unknown[]>(join(to, "prefs.yaml"), []).length;
 }
 
 function hueOf(hex: string): number {
