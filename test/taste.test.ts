@@ -110,7 +110,7 @@ describe("taste learning", () => {
     expect(g.evidence).toHaveLength(2);
     // the project's copy steps aside in its brief for the global one
     expect(effectivePrefs(a).project).toEqual([]);
-    expect(compileBrief(a)).toContain(`## Taste\n- ${g.says}`);
+    expect(compileBrief(a)).toContain(`## How it looks\n- ${g.says}`);
     expect(demote(g.id)?.status).toBe("demoted");
     expect(autoPromote().promoted).toEqual([]);
     expect(effectivePrefs(a).project).toHaveLength(1);

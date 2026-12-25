@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- The design sheet, written by `gusteau sheet init`: everything this front end is made of, smallest first:
-     tokens, atoms, molecules, organisms, templates and the pages themselves. Specimens are the real markup with the
+     tokens, atoms, molecules, organisms, templates and the pages themselves, then the flows: how it works. Specimens are the real markup with the
      real stylesheet (link it below); the tokens are read from the stylesheet as it stands, so the sheet cannot drift.
      Each item takes a verdict and notes, kept in the review file through /api/design/review (`gusteau sheet serve`
      runs one, or mount the handler in the app's server); the agent answers there and the page polls. With no
@@ -10,8 +10,10 @@
      a note on each. Helpers: .d-stage (room for a menu to open into), .d-state (a state with its name under it),
      .d-icons (every icon by name), .d-template (a page's regions), .d-page (a page live); data-example on a
      button or form shows "This is an example" instead of sending. A piece that draws nothing of its own is named
-     on a skip line, with why: "gusteau-sheet-skip: Analytics — it draws nothing" in a comment of its own. When the UI changes,
-     change this sheet with it. -->
+     on a skip line, with why: "gusteau-sheet-skip: Analytics — it draws nothing" in a comment of its own. A flow is an item
+     with data-flow="<the moments it goes through>", holding one <li data-does="…" data-then="…"> per step (data-goes
+     marks a step off the main path); `gusteau flows` lists what no flow walks through. When the UI changes, change
+     this sheet with it. -->
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -22,6 +24,7 @@
   <!-- the app's own stylesheet, so specimens look as they do in the app -->
   <!-- <link rel="stylesheet" href="../src/style.css" /> -->
   <link rel="stylesheet" href="sheet.css" />
+  <link rel="stylesheet" href="flows.css" />
 </head>
 <body>
 <div class="design">
@@ -30,7 +33,7 @@
     <p>Everything the app is made of, from its tokens to its pages, drawn by the real stylesheet. Give each a verdict or a note; Claude answers in the same thread.</p>
     <nav>
       <a href="#tokens">Tokens</a><a href="#atoms">Atoms</a><a href="#molecules">Molecules</a>
-      <a href="#organisms">Organisms</a><a href="#templates">Templates</a><a href="#pages">Pages</a>
+      <a href="#organisms">Organisms</a><a href="#templates">Templates</a><a href="#pages">Pages</a><a href="#flows">Flows</a>
     </nav>
     <p class="d-offline" hidden>No review endpoint: notes are kept in this browser. <button class="d-copy">Copy review</button></p>
   </header>
@@ -58,6 +61,18 @@
     <h2>Pages</h2><p>The real pages, live.</p>
     <div class="d-items">
       <section class="d-item wide" data-item="page-home" data-title="Home" data-note="The first page: what it leads with and why."><div class="d-page"><iframe src="../index.html" title="Home"></iframe></div></section>
+    </div>
+  </section>
+
+  <section class="d-level" id="flows">
+    <h2>Flows</h2><p>How it works: each job from the first thing done to the last, what each step answers, and what happens when it goes wrong.</p>
+    <div class="d-items">
+      <!-- <section class="d-item wide" data-item="flow-subscribe" data-title="Subscribing" data-flow="enter respond fail" data-note="Why it works this way.">
+             <ol>
+               <li data-does="Type an address, press Enter" data-then="The button turns into a check">…the real markup, as it is then…</li>
+               <li data-goes="If it is not an address" data-does="Leave the field" data-then="It says so, under the field">…</li>
+             </ol>
+           </section> -->
     </div>
   </section>
 </div>
@@ -92,9 +107,23 @@ document.querySelector(".d-copy").onclick = () => navigator.clipboard.writeText(
 
 // each item: its title and note above the specimen, the review under it
 function frame(sec) {
+  if ("flow" in sec.dataset) steps(sec);
   const spec = el("div", { className: "d-specimen" }, ...sec.childNodes);
   const head = el("header", {}, el("h3", { textContent: sec.dataset.title ?? sec.dataset.item }), sec.dataset.note && el("p", { textContent: sec.dataset.note }));
   sec.append(head, spec, el("div", { className: "d-review" }));
+}
+// a flow: its steps as a strip, each the pieces as they are then, over what was done and what followed
+function steps(sec) {
+  const list = sec.querySelector("ol");
+  if (!list) return;
+  list.className = "d-steps"; list.tabIndex = 0;
+  for (const li of list.children) {
+    const { does = "", then = "", goes } = li.dataset;
+    if (goes) li.className = "aside";
+    li.replaceChildren(el("div", { className: "d-frame" }, ...li.childNodes), el("p", {}, goes && el("small", { textContent: goes }), el("b", { textContent: does }), el("span", { textContent: then })));
+  }
+  const strip = el("div", { className: "d-flow" });
+  list.replaceWith(strip); strip.append(list);
 }
 // the box is drawn once and kept, so a note being written survives the poll
 function box(sec) {

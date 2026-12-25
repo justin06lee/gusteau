@@ -6,6 +6,8 @@ import { handleReview } from "./review-handler";
 import { readJson, readText, writeJson, writeText } from "./store";
 import { loadTokens, type Tokens } from "./tokens";
 import designTsx from "../../templates/sheet/Design.tsx.tmpl" with { type: "text" };
+import flowsTsx from "../../templates/sheet/flows.tsx.tmpl" with { type: "text" };
+import flowsCss from "../../templates/sheet/flows.css" with { type: "text" };
 import sheetHtml from "../../templates/sheet/sheet.html" with { type: "text" };
 import sheetCss from "../../templates/sheet/sheet.css" with { type: "text" };
 import nextPage from "../../templates/sheet/next-page.tsx.tmpl" with { type: "text" };
@@ -118,8 +120,9 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
   const files: [string, string][] = stack === "swiftui" ? [[sheet, designSwift]] : [
     ...(stack === "html"
       ? [[sheet, sheetHtml as unknown as string]] as [string, string][]
-      : [[sheet, designTsx], [join(dir, "review-handler.ts"), handlerSource]] as [string, string][]),
+      : [[sheet, designTsx], [join(dir, "flows.tsx"), flowsTsx], [join(dir, "review-handler.ts"), handlerSource]] as [string, string][]),
     [join(dir, "sheet.css"), sheetCss.replace("/*__FRAME__*/", frameCss(tokens))],
+    [join(dir, "flows.css"), flowsCss as unknown as string],
     ...(tokens ? [[join(dir, "fonts.css"), fontsCss(tokens.font)]] as [string, string][] : []),
     ...(tokens && stack === "html" ? [[join(dir, "tokens.css"), exportTokens(tokens, "css")]] as [string, string][] : []),
   ];
@@ -138,7 +141,12 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
   } else if (stack === "react-bun") {
     next.push(`mount the review endpoint first in the server's fetch: const r = await handleReview(req, "${reviewRel}"); if (r) return r;`, "route /design to <Design />, with the app's stylesheet loaded");
   } else next.push("link the app's stylesheet in the sheet's <head>; `gusteau sheet serve` serves it with the review endpoint");
-  next.push("then put every piece on it: `gusteau sheet audit` lists what the code has that the sheet doesn't show yet");
+  // a sheet from before there were flows keeps its own page, and takes them in by hand
+  const old = !opts.force && existsSync(sheet) && !/\bFlows?\b|data-flow/.test(readText(sheet) ?? "");
+  if (old) next.push(stack === "html" ? "this sheet has no flows yet: link flows.css, and take the Flows section and the steps() script from a fresh one (gusteau sheet template html prints it)"
+    : stack === "swiftui" ? "this sheet has no flows yet: take SheetFlow, SheetStep and FlowsLevel from a fresh one (gusteau sheet template swiftui prints it), and add `flows` to SheetLevel"
+    : `this sheet has no flows yet: import { Flows, Flow, Step } from "./flows" in ${relative(root, sheet).split(sep).join("/")}, and draw <Flows>…</Flows> after the pages (it needs Item exported)`);
+  next.push("then put every piece on it: `gusteau sheet audit` lists what the code has that the sheet doesn't show yet", "then how it works: `gusteau flows` lists every piece something is done with, for the flows to walk through");
   const wrote: string[] = [], kept: string[] = [];
   for (const [path, text] of files) {
     if (existsSync(path) && !opts.force) { kept.push(path); continue; }
@@ -153,6 +161,9 @@ export function initSheet(root = process.cwd(), opts: { stack?: Stack; dir?: str
   saveProject({ review: reviewRel, sheet: listed.length === 1 ? listed[0] : listed, sheetBy: undefined }, root);
   return { sheet, review, stack, wrote, kept, next };
 }
+
+/** A stack's sheet as it ships, to take a part of it into one already made. */
+export const sheetTemplate = (stack: Stack): string => (stack === "html" ? (sheetHtml as unknown as string) : stack === "swiftui" ? designSwift : designTsx);
 
 export function sheetFiles(root = process.cwd()): string[] {
   const s = loadProject(root).sheet;

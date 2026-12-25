@@ -8,7 +8,7 @@ import { check, type Report } from "./core/check";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection, effectiveRejections, forgetRejection, loadRejections } from "./core/rejections";
-import { demote, editPref, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, observe, promote, replacePref, support, type Pref, type Scope, type Strength } from "./core/prefs";
+import { demote, editPref, editTopic, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, effectivePrefs, observe, promote, replacePref, support, type Edit, type Pref, type Scope, type Strength } from "./core/prefs";
 import { existsSync as there } from "node:fs";
 import { resolve as abs, join as joined } from "node:path";
 import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, type Form } from "./core/project";
@@ -17,7 +17,10 @@ import { lastMined, mine, sources } from "./core/mine";
 import { loadTypes, saveType, setType, typeOf } from "./core/types";
 import { addPlatform } from "./core/platform";
 import { formatInbox, inbox, localTime, reply, showItem } from "./core/review";
-import { initSheet, serveSheet, STACKS, type Stack } from "./core/sheet";
+import { initSheet, serveSheet, sheetTemplate, STACKS, type Stack } from "./core/sheet";
+import { flows, formatFlows } from "./core/flows";
+import { loadMoments, momentNamed, saveMoment } from "./core/moments";
+import { formatMap, formatMoment, isSide, momentOf, sideOf, SIDES, uxGaps, uxMap, type Side } from "./core/ux";
 import { audit, formatAudit } from "./core/audit";
 import { projectName } from "./core/project";
 import { primer, PRIMERS } from "./core/primers";
@@ -35,9 +38,14 @@ const USAGE = `gusteau: a taste layer for agents
                                      what this project is (a website, an app, a harness…): taste is kept per type
   gusteau projects [--prune] | projects add <name> [--dir <folder>] [--type <type>]
                                      every project gusteau keeps taste for, by name
-  gusteau like <project[:platform]> [--only tokens,prefs,rejections,decisions,where] [--keep | --drop]
+  gusteau map [<moment or topic>] [--gaps] [--json]
+                                     how things should work here, by moment, each with the look that carries it
+  gusteau moments [<name>] | moments add <name> --is "<what it is>"
+                                     the moments of using a thing (waiting, failing, undoing…): what each has to
+                                     answer, and the UI that usually carries it
+  gusteau like <project[:platform]> [--only ux,ui,tokens,prefs,rejections,decisions,where] [--keep | --drop]
                                      another project's whole taste, by name; --keep puts it in this project's brief
-  gusteau mine [--new | --since <date>] [--all] [--projects a,b] [--me <your name,..>] [--out <dir>] [--json]
+  gusteau mine [--new | --since <date>] [--about ux|ui] [--all] [--projects a,b] [--me <your name,..>] [--out <dir>] [--json]
                                      every prompt you wrote to a coding agent, by project, ready to read taste out of
   gusteau platform add <name> [--dir <folder>] [--form web|desktop|mobile] [--code <folders>] [--force] | platform list
   gusteau kind [product|marketing|terminal]
@@ -47,19 +55,27 @@ const USAGE = `gusteau: a taste layer for agents
   gusteau taste <file or url> [--width <px>] [--json]
   gusteau sheet init [--stack next|vite|react-bun|html|swiftui] [--dir <folder>] [--force]
   gusteau sheet serve [--port 4747] [--host 127.0.0.1]   the review endpoint (and an HTML sheet) for a sheet with no server
+  gusteau flows [--json]             how it works: every piece something is done with, and which no flow on the sheet
+                                     walks through
+  gusteau sheet template [next|vite|react-bun|html|swiftui]   a fresh sheet's page, printed
   gusteau sheet audit [--json]       every component, page and icon in the code, and which the sheet doesn't show
   gusteau review [--json] | review show <item> | review reply <item> "<text>" [--applied <pref ids>]
   gusteau learn --says "<taste, in their words>" [--item <sheet item> --quote "<what they said>"] [--topic <topic>]
                 [--why ..] [--instead ..] [--scope platform|project|type|global] [--type <type>] [--strength hard|strong|lean]
                 [--tags a,b] [--replaces <id>] [--at <YYYY-MM-DD>] [--see <file or project:file>,..]
+                [--side ux|ui|work]     how it works, how it looks, or how to work with them
+                [--moment <moment>]     how it works: when (gusteau moments)
+                [--serves <topic or moment>,..]   how it looks: the behaviour it carries
   gusteau learn --supports <id> | --against <id>  [--item <sheet item> --quote "<what they said>"] [--verdict approve|change|discuss]
   gusteau learn --from-project
   gusteau replace <old id> <newer id>   retire a kept pref the user changed their mind about, for one already kept (the fix for a missed --replaces)
   gusteau edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength ..] [--see ..] [--tags ..]
+                                        [--side ..] [--moment ..] [--serves ..]
                                         put a kept pref right: its wording, topic, reason; its evidence stays ("" takes a field away)
+  gusteau edit <topic> --side ..        the same for every pref on a topic, in every project and level
   gusteau forget <id>                   take away a pref or rejection recorded by mistake
   gusteau reject --tried "<what was tried>" [--said "<their words>"] [--instead ..] [--scope platform|project|type|global] [--type <type>]
-  gusteau prefs [--scope project|type|global] [--type <type>] [--all]
+  gusteau prefs [--scope project|type|global] [--type <type>] [--side ux|ui|work|unsorted] [--all]
   gusteau rejections [--scope project|type|global] [--type <type>]
   gusteau candidates | promote <id or text> | demote <id>
   gusteau ref <name> | ref save <name> <file> | ref template
@@ -77,7 +93,8 @@ const OPTIONS = {
   allowPositionals: true,
   options: {
     root: { type: "string" }, tokens: { type: "string" }, json: { type: "boolean" }, limit: { type: "string" },
-    name: { type: "string" }, force: { type: "boolean" }, kind: { type: "string" },
+    name: { type: "string" },
+    side: { type: "string" }, moment: { type: "string" }, serves: { type: "string" }, gaps: { type: "boolean" }, about: { type: "string" }, force: { type: "boolean" }, kind: { type: "string" },
     tried: { type: "string" }, said: { type: "string" },
     says: { type: "string" }, why: { type: "string" }, instead: { type: "string" }, scope: { type: "string" },
     strength: { type: "string" }, tags: { type: "string" }, "from-project": { type: "boolean" },
@@ -111,8 +128,11 @@ try {
 const each = () => (!o.platform && !platformOf(root) ? platformRoots(root) : []);
 const kind = (s?: string) => (s && !KINDS.includes(s as Kind) ? fail(`kind is one of ${KINDS.join(", ")}`) : (s as Kind | undefined));
 
+const side = (s?: string) => (s && !SIDES.includes(s as Side) ? fail(`--side is one of ${SIDES.join(", ")}`) : (s as Side | undefined));
+/** What a pref is about, short: the moment of a behaviour, or what a look carries. */
+const aboutOf = (p: Pref) => { const s = sideOf(p); return !s.known ? "" : s.side === "ux" ? `, ux ${momentOf(p)}` : p.serves?.length ? `, ui for ${p.serves.join(" + ")}` : `, ${s.side}`; };
 const prefLine = (p: Pref) =>
-  `${p.id}  ${p.scope === "type" ? `type ${p.type}` : p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
+  `${p.id}  ${p.scope === "type" ? `type ${p.type}` : p.scope}, ${p.strength}${p.topic ? `, ${p.topic}` : ""}${aboutOf(p)}, ${support(p)} for${p.status && p.status !== "active" ? `, ${p.status}` : ""}  ${p.says}`;
 
 const platformLine = (p: ReturnType<typeof addPlatform>) =>
   `${p.kept ? "kept" : "made"} the ${p.name} platform (${p.form}) at ${relative(process.cwd(), p.root) || "."}: type ${p.tokens.type.scale.join(" ")}, space ${p.tokens.space.join(" ")}, targets ${p.tokens.target}`;
@@ -209,11 +229,11 @@ switch (cmd) {
     break;
   }
   case "mine": {
-    const since = o.new ? lastMined() ?? undefined : o.since;
-    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined, me: list(o.me) });
+    const since = o.new ? lastMined(o.about === "ux" ? "ux" : undefined) ?? undefined : o.since;
+    const r = mine({ since, all: o.all, projects: list(o.projects), out: o.out, temp: o.temp, cut: o.cut ? Number(o.cut) : undefined, me: list(o.me), about: o.about ? (o.about === "ux" || o.about === "ui" ? o.about : fail("--about is ux or ui")) : undefined });
     if (o.json) { console.log(JSON.stringify({ dir: r.dir, read: r.read, kept: r.prompts.length, bySource: r.bySource, files: r.files }, null, 2)); break; }
     if (!r.read) { console.log(`no prompts found${since ? ` since ${since}` : ""}: looked for ${sources().join(", ") || "Claude Code, Codex, Grok, OpenCode and Gemini CLI transcripts, and found none"}`); break; }
-    console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : " about look and feel"}`);
+    console.log(`read ${r.read} prompts${since ? ` since ${since}` : ""} (${Object.entries(r.bySource).map(([s, n]) => `${s} ${n}`).join(", ")}), kept ${r.prompts.length}${o.all ? "" : o.about === "ux" ? " about how things work" : o.about === "ui" ? " about look and feel" : " about how things look and work"}`);
     for (const f of r.files.slice(0, 40)) console.log(`  ${String(f.prompts).padStart(4)}  ${f.project.padEnd(24)} ~${Math.round(f.chars / 4000)}k tokens`);
     if (r.files.length > 40) console.log(`  … ${r.files.length - 40} more projects`);
     console.log(`wrote ${r.dir}: index.md, a file per project, prompts.jsonl\nnext: read each file and record the taste in it (the skill's references/mining.md says how)`);
@@ -257,13 +277,15 @@ switch (cmd) {
         says: o.says, why: o.why, instead: o.instead, topic: o.topic, tags: list(o.tags), quote: o.quote, item: o.item, level: o.level, verdict: o.verdict,
         scope: o.scope as Scope | undefined, strength: (o.strength ?? (o.item || o.quote ? undefined : "strong")) as Strength | undefined,
         source: o.item || o.quote ? "review" : "manual", supports: o.supports, against: o.against, replaces: o.replaces,
-        type: o.type, at: o.at, see: list(o.see),
+        type: o.type, at: o.at, see: list(o.see), side: side(o.side), moment: o.moment, serves: list(o.serves),
       }, root);
       if (o.json) { console.log(JSON.stringify(l, null, 2)); break; }
       console.log(prefLine(l.pref));
       if (l.superseded) console.log(`  ${l.superseded.status === "superseded" ? "replaces" : "goes against"} ${l.superseded.id} "${l.superseded.says}"`);
       for (const p of l.conflicts) console.log(`  may conflict: ${prefLine(p)}  (a change of mind? gusteau replace ${p.id} ${l.pref.id}; --replaces ${p.id} next time)`);
       for (const p of l.similar) console.log(`  similar: ${prefLine(p)}  (add to it with --supports ${p.id})`);
+      if (o.says && sideOf(l.pref).side === "ux" && !uxMap(Object.values(effectivePrefs(root)).flat()).some((m) => m.rows.some((r) => r.ux.id === l.pref.id && r.ui.length)))
+        console.log(l.pref.topic ? `  no look carries it yet: when they say or approve how it shows, keep that with --serves ${l.pref.topic}` : `  give it a --topic, so the look that carries it can name it`);
       for (const p of l.shared) console.log(`now taste for every platform: ${p.id} "${p.says}" (agreed on ${p.from?.join(", ")})`);
       for (const p of l.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
       for (const p of l.demoted) console.log(`taken out of ${p.scope === "type" ? `${p.type} taste` : "global taste"}: ${p.id} "${p.says}"; gusteau promote ${p.id} brings it back`);
@@ -280,8 +302,10 @@ switch (cmd) {
     break;
   }
   case "prefs": {
+    if (o.side !== "unsorted") side(o.side);
+    const inSide = o.side === "unsorted" ? (p: Pref) => !sideOf(p).known : o.side ? isSide(o.side as Side) : () => true;
     for (const scope of (o.scope ? [o.scope] : ["global", "type", "project", ...(platformOf(root) ? ["platform"] : [])]) as Scope[])
-      for (const p of loadPrefs(scope, root, scope === "type" ? o.type : undefined).filter((p) => o.all || isActive(p))) console.log(prefLine(p));
+      for (const p of loadPrefs(scope, root, scope === "type" ? o.type : undefined).filter((p) => (o.all || isActive(p)) && inSide(p))) console.log(prefLine(p));
     break;
   }
   case "rejections": {
@@ -289,13 +313,48 @@ switch (cmd) {
     for (const r of rs) console.log(`${r.id}  ${r.scope === "type" ? `type ${r.type}` : r.scope}${r.when ? `, ${r.when}` : ""}  ${r.tried}${r.instead ? `  → ${r.instead}` : ""}`);
     break;
   }
+  case "map": {
+    let map = uxMap(Object.values(effectivePrefs(root)).flat());
+    if (args[0]) {
+      const m = momentNamed(args[0]);
+      map = m ? map.filter((x) => x.moment.name === m.name) : map.map((x) => ({ ...x, rows: x.rows.filter((r) => r.ux.topic === args[0] || r.ux.id === args[0]), ui: [] })).filter((x) => x.rows.length);
+      if (!map.length) fail(`no moment or behaviour "${args[0]}": gusteau map lists them`);
+    }
+    if (o.json) { console.log(JSON.stringify({ moments: map.filter((m) => m.rows.length || m.ui.length), gaps: { moments: uxGaps(map).moments.map((m) => m.name), unshown: uxGaps(map).unshown.map((p) => p.id) } }, null, 2)); break; }
+    console.log(formatMap(map, { gaps: o.gaps }) || "every moment has taste, and every behaviour a look");
+    break;
+  }
+  case "moments": {
+    if (args[0] === "add") {
+      try { console.log(formatMoment(saveMoment({ name: args[1] ?? fail('moments add <name> --is "<what it is>"'), is: o.is, words: list(o.words) }))); } catch (e) { fail((e as Error).message); }
+    } else if (args[0]) console.log(formatMoment(momentNamed(args[0]) ?? fail(`no moment "${args[0]}": they are ${loadMoments().map((m) => m.name).join(", ")}`)));
+    else if (o.json) console.log(JSON.stringify(loadMoments(), null, 2));
+    else for (const m of loadMoments()) console.log(`${m.name.padEnd(12)} ${m.is}`);
+    break;
+  }
+  case "flows": {
+    const places = each().length ? each().map((p) => ({ name: `${projectName(root)} ${p.name}`, root: p.root })) : [{ name: [projectName(root), platformOf(root)].filter(Boolean).join(" "), root }];
+    const all = places.map((p) => ({ name: p.name, flows: flows(p.root) }));
+    if (o.json) console.log(JSON.stringify(all.length === 1 ? all[0]!.flows : Object.fromEntries(all.map((a) => [a.name, a.flows])), null, 2));
+    else console.log(all.map((a) => formatFlows(a.flows, a.name)).join("\n\n"));
+    process.exit(all.some((a) => a.flows.missing.length || a.flows.stub.length) ? 1 : 0);
+  }
   case "edit": {
-    const id = args[0] ?? fail("edit <id> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength hard|strong|lean] [--see ..] [--tags ..]");
+    const id = args[0] ?? fail("edit <id or topic> [--says ..] [--topic ..] [--why ..] [--instead ..] [--strength hard|strong|lean] [--see ..] [--tags ..]");
     if (o.strength && !["hard", "strong", "lean"].includes(o.strength)) fail("--strength is hard, strong or lean");
     const many = (s?: string) => (s === undefined ? undefined : list(s) ?? []);
-    const change = { says: o.says, topic: o.topic, why: o.why, instead: o.instead, strength: o.strength as Strength | undefined, see: many(o.see), tags: many(o.tags) };
-    if (Object.values(change).every((v) => v === undefined)) fail("edit changes something: --says, --topic, --why, --instead, --strength, --see or --tags");
+    const change = { says: o.says, topic: o.topic, why: o.why, instead: o.instead, strength: o.strength as Strength | undefined, see: many(o.see), tags: many(o.tags), side: side(o.side), moment: o.moment, serves: many(o.serves) } satisfies Edit;
+    if (Object.values(change).every((v) => v === undefined)) fail("edit changes something: --says, --topic, --why, --instead, --strength, --see, --tags, --side, --moment or --serves");
     try {
+      if (!/^p-/.test(id)) {
+        // a topic: every pref on it, wherever it is kept; its wording and reason are each pref's own
+        if (o.says !== undefined || o.why !== undefined || o.instead !== undefined) fail(`"${id}" is a topic, and --says, --why and --instead belong to one pref: name it by id`);
+        const r = editTopic(id, change, root);
+        if (o.json) { console.log(JSON.stringify(r, null, 2)); break; }
+        for (const p of r.prefs) console.log(prefLine(p));
+        for (const p of r.promoted) console.log(`now ${p.scope === "type" ? `taste for every ${p.type}` : "global taste"}: ${p.id} "${p.says}" (agreed in ${p.from?.join(", ")}); gusteau demote ${p.id} undoes it`);
+        break;
+      }
       const r = editPref(id, change, root);
       if (o.json) { console.log(JSON.stringify(r, null, 2)); break; }
       console.log(prefLine(r.pref));
@@ -366,6 +425,8 @@ switch (cmd) {
       and review file, and say what is left to wire
   gusteau sheet audit [--json]
       every component, page and icon in the code, and which the sheet doesn't show yet; exit 1 until it shows all
+  gusteau sheet template [<stack>]
+      print a fresh sheet's page, to take a part of it into one already made
   gusteau sheet serve [--port 4747] [--host 127.0.0.1]
       serve the review endpoint (and an HTML sheet); --host 0.0.0.0 lets a sheet on a real phone reach it
 
@@ -373,7 +434,11 @@ switch (cmd) {
 `);
       break;
     }
-    if (sub === "init") {
+    if (sub === "template") {
+      const stack = args[1] ?? o.stack ?? "react-bun";
+      if (!STACKS.includes(stack as Stack)) fail(`sheet template takes one of ${STACKS.join(", ")}`);
+      process.stdout.write(sheetTemplate(stack as Stack));
+    } else if (sub === "init") {
       if (o.stack && !STACKS.includes(o.stack as Stack)) fail(`--stack is one of ${STACKS.join(", ")}`);
       const r = (() => {
         try { return initSheet(root, { stack: o.stack as Stack | undefined, dir: o.dir, force: o.force }); } catch (e) { return fail((e as Error).message); }
@@ -392,7 +457,7 @@ switch (cmd) {
       const s = serveSheet(root, o.port ? Number(o.port) : undefined, o.host);
       console.log(`serving the design sheet and its review at ${s.url}${o.host && !/^(127\.|localhost|::1)/.test(o.host) ? " (open to the network: anyone on it can read and add notes)" : ""}`);
       await new Promise(() => {});
-    } else fail("sheet init | sheet audit | sheet serve");
+    } else fail("sheet init | sheet audit | sheet serve | sheet template");
     break;
   }
   case "ref": {

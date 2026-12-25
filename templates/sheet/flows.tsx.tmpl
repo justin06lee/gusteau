@@ -1,0 +1,45 @@
+__USE_CLIENT__// The design sheet's flows, written by `gusteau sheet init`: how the app works, one job at a time, beside the levels
+// that show what it is made of. A flow is a strip of steps, left to right: each is the real pieces in the state
+// they are in then, with what the user does and what follows. It takes a verdict and notes like any item.
+//
+// `gusteau flows` lists every piece something is done with that no flow walks through yet. A piece not worth one:
+//   gusteau-flow-skip: SearchField — it only filters what is in view
+import type { ReactNode } from "react";
+import { Item } from "./Design";
+import "./flows.css";
+
+/** The section the flows go in, after the pages. */
+export function Flows({ children }: { children?: ReactNode }) {
+  return (
+    <section className="d-level" id="flows">
+      <h2>Flows</h2>
+      <p>How it works: each job from the first thing done to the last, what each step answers, and what happens when it goes wrong.</p>
+      <div className="d-items">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * One job, step by step. `moments` names the moments it goes through (`gusteau moments`). `live` takes the real
+ * thing on sample data, to do it yourself; it comes first. `pieces` names what a step draws without naming it.
+ */
+export function Flow({ id, title, note, moments, live, children }: { id: string; title: string; note: string; moments: string; live?: ReactNode; pieces?: string; children: ReactNode }) {
+  return (
+    <Item id={id} title={title} note={note} wide>
+      <div className="d-flow" data-moments={moments}>
+        {live && <div className="d-live"><div className="d-frame">{live}</div><p><b>Try it</b></p></div>}
+        <ol className="d-steps" tabIndex={0} aria-label={`${title}, step by step`}>{children}</ol>
+      </div>
+    </Item>
+  );
+}
+
+/** One step: what the user does, what happens then, and the real pieces as they are at that point. `goes` marks a step off the main path (it fails, they change their mind). */
+export function Step({ does, then, goes, children }: { does: string; then: string; goes?: string; children: ReactNode }) {
+  return (
+    <li className={goes ? "aside" : ""}>
+      <div className="d-frame">{children}</div>
+      <p>{goes && <small>{goes}</small>}<b>{does}</b><span>{then}</span></p>
+    </li>
+  );
+}

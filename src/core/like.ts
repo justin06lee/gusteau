@@ -8,6 +8,7 @@ import { projectDir, readText } from "./store";
 import { loadTokens } from "./tokens";
 import { typeOf } from "./types";
 import { sheetPaths } from "./audit";
+import { isSide, uxMap } from "./ux";
 
 /**
  * Another project's taste, asked for by name: "make it feel like atlas", "the menus, as in quill".
@@ -15,7 +16,7 @@ import { sheetPaths } from "./audit";
  * down, and where its code and design sheet are, so an agent can read the real thing. Nothing of another project
  * reaches a brief unless it is asked for by name; then all of it is on hand.
  */
-export const PARTS = ["tokens", "prefs", "rejections", "decisions", "where"] as const;
+export const PARTS = ["tokens", "prefs", "rejections", "decisions", "where", "ux", "ui"] as const;
 export type Part = (typeof PARTS)[number];
 
 /** A pref as a line; `from` names the project a bare `see` path is in, for a reader somewhere else. */
@@ -35,8 +36,26 @@ function held(root: string) {
   };
 }
 
-/** The project's full taste as markdown, or null when nothing goes by that name. */
+/** What a project's prefs say, set out as how it works (each behaviour with the look that carries it) and the rest. */
+function sides(prefs: Pref[], ux: boolean, ui: boolean, from?: string): { works: string[]; looks: string[] } {
+  const map = uxMap(prefs), works: string[] = [];
+  const carried = new Set(map.flatMap((m) => [...m.rows.flatMap((r) => r.ui), ...m.ui]).map((p) => p.id));
+  for (const m of map) {
+    for (const r of m.rows) works.push(`${prefLine(r.ux, from)} (${m.moment.name})`, ...r.ui.map((p) => `  - shows as: ${prefLine(p, from).slice(2)}`));
+    for (const p of m.ui) works.push(`- ${m.moment.name} shows as: ${prefLine(p, from).slice(2)}`);
+  }
+  const rest = prefs.filter((p) => !isSide("ux")(p) && (ux ? !carried.has(p.id) : true));
+  return { works: ux ? works : [], looks: ui ? rest.map((p) => prefLine(p, from)) : [] };
+}
+
+/**
+ * The project's full taste as markdown, or null when nothing goes by that name. `only` narrows it: to parts of what
+ * is kept, and to one side of it (`ux`: how it works, with the looks that carry it; `ui`: how it looks).
+ */
 export function tasteOf(ref: string, only: Part[] = [...PARTS]): string | null {
+  // a side named alone is its prefs, with where to look; prefs named alone are both sides
+  const bySide = only.includes("ux") || only.includes("ui"), ux = only.includes("ux") || !bySide, ui = only.includes("ui") || !bySide;
+  if (bySide && !only.includes("prefs")) only = [...only, "prefs"];
   const hit = findProject(ref);
   if (!hit) return null;
   const { root } = hit;
@@ -59,8 +78,9 @@ export function tasteOf(ref: string, only: Part[] = [...PARTS]): string | null {
     for (const p of platforms) { const t = loadTokens(p.root); if (t) add(`Tokens, ${p.name}`, [`- ${summarizeTokens(t)}`, `- colors: ${Object.entries(t.color).map(([k, v]) => `${k} ${v}`).join(", ")}`]); }
   }
   if (has("prefs")) {
-    add("What the user said of it", own.prefs.map((p) => prefLine(p)));
-    for (const p of platforms) add(`On ${p.name}`, loadPrefs("platform", p.root).filter(isActive).sort(byStrength).map((x) => prefLine(x)));
+    const said = (prefs: Pref[], on = "") => { const s = sides(prefs, ux, ui); add(`How it works${on}`, s.works); add(`${ui && !ux ? "How it looks" : "What the user said of it"}${on}`, s.looks); };
+    said(own.prefs);
+    for (const p of platforms) said(loadPrefs("platform", p.root).filter(isActive).sort(byStrength), `, on ${p.name}`);
   }
   if (has("decisions")) add("Decisions", parseDecisions(readText(join(dir, "DECISIONS.md")) ?? "").filter((d) => /accept/i.test(d.status)).map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`));
   if (has("rejections")) add("Tried and turned down", [...own.rejections, ...platforms.flatMap((p) => loadRejections("platform", p.root))].map(rejLine));
@@ -86,7 +106,7 @@ export function drawnFrom(ref: string): string[] {
   return [
     ...(type ? [`- It is ${/^[aeiou]/.test(type) ? "an" : "a"} ${type}.`] : []),
     ...(own.tokens ? [`- Its tokens: ${summarizeTokens(own.tokens)}`] : []),
-    ...own.prefs.map((p) => prefLine(p, hit.name)),
+    ...(({ works, looks }) => [...works, ...looks])(sides(own.prefs, true, true, hit.name)),
     ...own.rejections.map((r) => `- turned down there: ${r.tried}${r.instead ? ` (went with ${r.instead})` : ""}`),
     `- \`gusteau like ${ref}\` has all of it, with where its code and design sheet are. Take what fits; this project's own taste comes first.`,
   ];

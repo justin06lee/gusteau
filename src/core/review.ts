@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { autoPromote, isActive, loadPrefs, observe, type Pref } from "./prefs";
 import { mycSheet } from "./myc";
-import { register, reviewPath } from "./project";
+import { platformOf, register, reviewPath } from "./project";
 import { projectDir, readJson, writeJson } from "./store";
 
 /**
@@ -38,7 +38,7 @@ export type Inbox = { file: string; items: InboxItem[]; changed: Changed[]; conf
 
 /** Prefs an item was built or changed for: those recorded from its notes, and those the agent said it applied. */
 function prefsFor(item: string, applied: string[], root?: string): Pref[] {
-  return [...loadPrefs("project", root), ...loadPrefs("global")].filter((p) => isActive(p) && (applied.includes(p.id) || p.evidence?.some((e) => e.item === item && !e.against)));
+  return [...(platformOf(root) ? loadPrefs("platform", root) : []), ...loadPrefs("project", root), ...loadPrefs("type", root), ...loadPrefs("global")].filter((p) => isActive(p) && (applied.includes(p.id) || p.evidence?.some((e) => e.item === item && !e.against)));
 }
 
 /**

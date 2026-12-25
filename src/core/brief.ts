@@ -11,6 +11,8 @@ import { DEFAULT_RULES, loadRules, type Rule } from "./rules";
 import { loadReview } from "./review";
 import { projectDir, readText } from "./store";
 import { loadTokens, type Tokens } from "./tokens";
+import { flows, flowsLine } from "./flows";
+import { isSide, uxGaps, uxMap, type MomentTaste } from "./ux";
 
 /** One markdown section of a design doc, by heading. */
 export function section(md: string, heading: string): string {
@@ -42,6 +44,29 @@ export function tasteLines(prefs: Pref[]): string[] {
   const named = [...areas].filter(([a, ps]) => a && ps.length > 1);
   const rest = [...areas].filter(([a, ps]) => !a || ps.length < 2).flatMap(([, ps]) => ps);
   return [...named.flatMap(([a, ps]) => [`### ${a}`, ...ps.map(prefLine)]), ...(rest.length ? [...(named.length ? ["### and"] : []), ...rest.map(prefLine)] : [])];
+}
+
+/** Where a pref that isn't the user's everywhere holds: the type's name, this project, this platform. */
+const heldAt = (p: Pref) => (p.scope === "global" ? "" : p.scope === "type" ? ` (every ${p.type})` : ` (this ${p.scope})`);
+
+/**
+ * How it works: what the user wants to happen, by the moment it happens in, strongest first; under each, how that
+ * shows here. Every level together: what an agent looks up is a moment ("what happens when this fails?"), not a level.
+ */
+export function uxLines(map: MomentTaste[]): string[] {
+  const out: string[] = [], shown = new Set<string>();
+  // a look that carries two behaviours is written out once
+  const look = (p: Pref) => { const again = shown.has(p.id); shown.add(p.id); return `shows as: ${again ? `${p.says.split(/[:;,.]/)[0]} (above)` : prefLine(p).slice(2) + heldAt(p)}`; };
+  for (const m of map) {
+    if (!m.rows.length && !m.ui.length) continue;
+    out.push(`### ${m.moment.name}: ${m.moment.is}`);
+    for (const r of [...m.rows].sort((a, b) => byStrength(a.ux, b.ux))) out.push(prefLine(r.ux) + heldAt(r.ux), ...r.ui.map((p) => `  - ${look(p)}`));
+    for (const p of m.ui) out.push(`- ${look(p)}`);
+  }
+  if (!out.length) return out;
+  const open = uxGaps(map).moments.map((m) => m.name);
+  if (open.length) out.push(`Nothing settled for: ${open.join(", ")}. \`gusteau moments <name>\` has what a design must answer there, and the UI that usually carries it.`);
+  return out;
 }
 
 const rejectionLine = (r: Rejection) =>
@@ -82,6 +107,11 @@ export function compileBrief(root = process.cwd(), opts: { like?: string[] } = {
   const platforms = platformRoots(root);
   const { global, type: ofType, project, platform: own } = effectivePrefs(root, kind);
   for (const list of [global, ofType, project, own]) list.sort(byStrength);
+  const map = uxMap([...own, ...project, ...ofType, ...global]);
+  // a look written with the behaviour it carries isn't listed again with the looks
+  const carried = new Set(map.flatMap((m) => [...m.rows.flatMap((r) => r.ui), ...m.ui]).map((p) => p.id));
+  const looks = (ps: Pref[]) => ps.filter((p) => !carried.has(p.id) && isSide("ui")(p));
+  const withThem = [...global, ...ofType, ...project, ...own].filter((p) => !carried.has(p.id) && isSide("work")(p));
   const type = typeOf(root);
   const typeDef = type ? loadTypes().find((t) => t.name === type) : undefined;
   // other projects this one draws on, by name: kept in project.yaml, or asked for this once
@@ -110,23 +140,27 @@ export function compileBrief(root = process.cwd(), opts: { like?: string[] } = {
     `Kind: ${kind}. ${KIND_NOTES[kind]}`,
     ...(platform && form ? [`Platform: ${platform}. ${FORM_NOTES[form]}${others.length ? ` The product also ships as ${others.map((p) => p.name).join(", ")}; each platform has its own tokens and design sheet.` : ""}`] : []),
   ]);
-  add("Taste", tasteLines(global));
-  if (type) add(`For every ${type}`, tasteLines(ofType));
+  add("How it works", uxLines(map));
+  add("How it looks", tasteLines(looks(global)));
+  if (type) add(`For every ${type}`, tasteLines(looks(ofType)));
+  const flowsHere = flows(root, sheetAudit);
   const here = [
     ...(tokens ? [`- Tokens in ${platform ? "this platform's " : ""}.gusteau/tokens.json: ${summarize(tokens, kind)}. Every ${kind === "terminal" ? "color" : "size, color and duration"} comes from there.`] : []),
     ...(sheetAudit.pieces.length && sheet ? [`- The design sheet (${sheet}) shows ${coverageLine(sheetAudit)}.${sheetAudit.missing.length ? " `gusteau sheet audit` lists the rest; put each on it." : ""}`] : []),
+    ...(flowsHere.acts.length ? [`- ${flowsLine(flowsHere)}`] : []),
     ...(changed.length ? [`- Changed since the user approved them: ${changed.map((c) => c.name).join(", ")}. \`gusteau review\` has what changed.`] : []),
   ];
-  const shared = [...tasteLines(project), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
+  const shared = [...tasteLines(looks(project)), ...decisions.map((d) => `- ${d.title}${d.why ? ` (${d.why})` : ""}`)];
   if (platform) {
     add("This product, on every platform", shared);
-    add(`This platform: ${platform}`, [...tasteLines(own), ...here]);
+    add(`This platform: ${platform}`, [...tasteLines(looks(own)), ...here]);
   } else add("This project", [...shared, ...here]);
   if (!platform && platforms.length)
     add("Platforms", [
       ...platforms.map((p) => `- ${p.name} (${p.form}): ${relative(root, p.root) || "."}`),
       "- Each has its own tokens, design sheet and review. Work on one with `--platform <name>` (or from its folder): `gusteau brief --platform <name>`.",
     ]);
+  add("Working with them", withThem.sort(byStrength).map((p) => prefLine(p) + heldAt(p)));
   for (const ref of likes) add(`Drawn from ${ref}`, drawnFrom(ref));
   add("Tried and turned down", rejections.map(rejectionLine));
   const limits = rules.flatMap((r) => (LIMITS[r.id] && (r.min ?? r.max ?? r.step) != null ? [LIMITS[r.id]!(r)] : []));
@@ -147,8 +181,9 @@ export function compileBrief(root = process.cwd(), opts: { like?: string[] } = {
     "- `gusteau review` lists the user's new notes and verdicts. Act on them, answer each with `gusteau review reply <item> \"...\" --applied <pref ids>`, and record the taste in them in their words: `gusteau learn --says \"...\" --item <item> --quote \"...\" --topic <topic>`. When they change their mind about a pref listed here, add `--replaces <id>` (`gusteau prefs` has the ids), or the old one stays in this brief. When they turn something down, `gusteau reject --tried \"...\" --said \"...\" --instead \"...\"`.",
     "- When the request names another company's or product's look, `gusteau ref <name>` returns its saved sheet; if there is none, research that design and save one with `gusteau ref save <name> <file>` (`gusteau ref template` prints the outline).",
     ...(myc ? ["- `myc search <words>` finds components already built; reuse one before making another. A sheet item's id is the component's mycelium slug."] : []),
-    "- When the request names another of the user's projects (\"like atlas\", \"the way quill does it\"), `gusteau like <project>` has that project's whole taste and where its code is; `gusteau like <project> --keep` keeps it in this brief.",
+    "- When the request names another of the user's projects (\"like atlas\"), `gusteau like <project>` has its whole taste and where its code is (`--only ux` or `ui` for one side); `--keep` keeps it in this brief.",
     ...(type ? [] : ["- This project has no type yet. `gusteau type set <name>` says what it is (`gusteau types` lists them), so the taste for that type applies."]),
+    "- `gusteau map`: each behaviour here and the look that carries it. A behaviour is learned with `--side ux --moment <moment>`, a look that carries one with `--serves <its topic>`.",
     "- `gusteau primer <name>` has the design basics.",
   ]);
   return out.join("\n") + "\n";

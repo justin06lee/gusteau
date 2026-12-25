@@ -63,7 +63,7 @@ export function exportsOf(text: string): string[] {
   return [...out];
 }
 
-const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1").replace(/<!--[\s\S]*?-->/g, " ");
+export const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1").replace(/<!--[\s\S]*?-->/g, " ");
 
 /** A route from a file-routing path's folders: groups and slots dropped, `[param]` kept. */
 const routeOf = (segments: string[]) => "/" + segments.filter((s) => s && !/^\(.*\)$/.test(s) && !s.startsWith("@") && s !== "index").join("/");
@@ -93,7 +93,7 @@ const drawsLocal = (text: string) => {
 };
 
 /** One export's code: from its declaration to the next export's, with the file's imports in front. */
-function bodyOf(text: string, name: string, names: string[]): string {
+export function bodyOf(text: string, name: string, names: string[]): string {
   if (names.length < 2) return text;
   const at = text.search(new RegExp(`^export\\s+(?:default\\s+)?(?:async\\s+)?(?:function|const)\\s+${name}\\b`, "m"));
   if (at < 0) return text;
@@ -194,10 +194,10 @@ function collectIcons(text: string, rel: string, into: Map<string, { file: strin
       for (const m of line.matchAll(/"([a-z0-9]+(?:\.[a-z0-9]+)*)"/g)) if (!into.has(m[1]!)) into.set(m[1]!, { file: rel, from: "SF Symbols" });
 }
 
-/** The items a sheet holds: `<Item id="…" note="…">` in a component sheet, `data-item="…" data-note="…"` in HTML. */
+/** The items a sheet holds (a flow is one too): `<Item id="…" note="…">` in a component sheet, `data-item="…" data-note="…"` in HTML. */
 export function sheetItems(text: string, file: string): SheetItem[] {
   const out: SheetItem[] = [];
-  for (const m of text.matchAll(/<Item\b/g)) {
+  for (const m of text.matchAll(/<(?:Item|Flow)\b/g)) {
     const tag = openingTag(text, m.index!);
     const id = /\bid=(?:"([^"]+)"|'([^']+)'|\{\s*["'`]([^"'`]+)["'`]\s*\})/.exec(tag);
     if (id) out.push({ id: id[1] ?? id[2] ?? id[3]!, file, note: /\bnote=\S/.test(tag) });
@@ -205,7 +205,7 @@ export function sheetItems(text: string, file: string): SheetItem[] {
   for (const m of text.matchAll(/<[a-z]+\b[^>]*\bdata-item="([^"]+)"[^>]*>/g)) out.push({ id: m[1]!, file, note: /\bdata-note="[^"]+"/.test(m[0]) });
   // SwiftUI: SheetItem(id: "atoms/eye", name: "…", note: "…") { … }; an id built at run time isn't counted
   if (file.endsWith(".swift"))
-    for (const m of text.matchAll(/\b[A-Z]\w*Item\s*(?:<[^>(]*>)?\(\s*id:\s*"((?:[^"\\]|\\.)*)"/g)) {
+    for (const m of text.matchAll(/\b[A-Z]\w*(?:Item|Flow)\s*(?:<[^>(]*>)?\(\s*id:\s*"((?:[^"\\]|\\.)*)"/g)) {
       if (m[1]!.includes("\\(")) continue;
       const call = callArgs(text, m.index! + m[0].indexOf("("));
       out.push({ id: m[1]!, file, note: /\bnote:\s*"[^"]/.test(call) });
@@ -214,7 +214,7 @@ export function sheetItems(text: string, file: string): SheetItem[] {
 }
 
 /** A call's arguments, from its `(` to the matching `)`, past strings. */
-function callArgs(text: string, at: number): string {
+export function callArgs(text: string, at: number): string {
   let depth = 0, quote = false;
   for (let i = at; i < text.length; i++) {
     const c = text[i]!;
@@ -227,7 +227,7 @@ function callArgs(text: string, at: number): string {
 }
 
 /** A JSX opening tag from `<` to its own `>`, past braces and quotes. */
-function openingTag(text: string, at: number): string {
+export function openingTag(text: string, at: number): string {
   let depth = 0, quote = "";
   for (let i = at + 1; i < text.length; i++) {
     const c = text[i]!;
