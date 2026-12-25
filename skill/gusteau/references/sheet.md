@@ -19,7 +19,8 @@ fonts. `gusteau sheet init` reads the stack from `package.json`, and
 | `html` | `design/sheet.html`, plus `tokens.css` for a new site | `gusteau sheet serve` (127.0.0.1:4747), or link it from the site |
 | `swiftui` | `<App>/Design/DesignSheet.swift`, a debug-only screen. Chosen when there's an `.xcodeproj` or `Package.swift`. | open it from the app's entry on a launch argument (`-design`); `gusteau sheet serve` takes its notes |
 
-Every stack also gets `sheet.css`, the sheet's own frame, and `fonts.css`. The
+Every stack also gets `sheet.css`, the sheet's own frame, `flows.css` and
+`fonts.css`; React stacks get `flows.tsx` beside `Design.tsx`. The
 frame's values are the platform's tokens under names of its own (`--d-*`), so
 they never meet the app's variables. `review-handler.ts` uses
 web-standard Request/Response and `node:fs`, so the same file runs in Bun,
@@ -85,6 +86,9 @@ project.yaml's `sheet:` list; `sheet init` keeps the list it finds.
 - `<Template columns="256px 1fr 320px"><i>sidebar</i><i>chat</i><i>inspector</i></Template>`:
   a layout's regions, sized as the page sizes them.
 - `<Page src="/pricing" title="Pricing" phone?>`: a page, live, at half size.
+- `<Flows>`, `<Flow id title note moments live? pieces?>` and
+  `<Step does then goes?>`, from `flows.tsx`: how the app works, a job at a
+  time (`ux.md`).
 - `example()`: shows "This is an example, so nothing was sent". Use it for
   every action that would send something or leave the page.
 - `THEMES`: the app's themes, by name, with how the app switches to each. The
@@ -142,6 +146,8 @@ multiples of it.
 - **Templates:** each distinct layout as a proportion diagram.
 - **Pages:** every route, live. Dynamic routes get a real sample; signed-in
   pages a sample session.
+- **Flows:** each job the app is for, step by step, with the step where it goes
+  wrong. `gusteau flows` lists what none walks through (`ux.md`).
 
 Things that open on a click are shown open, inline, on a stage that shows what
 they sit on. Interactive pieces stay interactive. The user will click them.
@@ -183,6 +189,10 @@ with why:
 
 ## Keeping it true
 
+- A sheet written before flows: run `gusteau sheet init` again. It adds
+  `flows.tsx` and `flows.css`, leaves your sheet alone, and prints the import
+  and the section to put in it. `gusteau sheet template` prints a fresh page to
+  compare with.
 - A UI change and its sheet change go in the same commit.
 - A new piece gets an item (and with mycelium,
   `myc add <slug> <file#Symbol> --level <level>`). A piece removed from the app

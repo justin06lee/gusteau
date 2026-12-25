@@ -25,5 +25,9 @@ Durations, easing, what moves and what doesn't.
 ## Components
 How buttons, inputs, cards, navigation and lists look and behave.
 
+## How it works
+How it behaves, not how it looks: how you get around (keyboard, search, menus), what happens the moment you act, how it
+waits, fails and lets you undo, what it never asks. For each, the look that carries it.
+
 ## What makes it recognisable
 The few choices that, if you got only these right, would make it read as this design.

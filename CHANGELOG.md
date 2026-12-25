@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.0
+
+gusteau kept how things look. Now it keeps how they work the same way, and which look carries which behaviour.
+
+- **Every pref has a side:** how it works (`ux`), how it looks (`ui`), or how to work with you (`work`). `learn --side`, or read from its topic. Evidence, the four levels, promotion, changes of mind and `like` are the same for all three. `prefs --side ux|ui|work|unsorted` lists one.
+- **Moments.** A behaviour belongs to a moment of using the thing: starting, finding, waiting, failing, undoing and ten more (`gusteau moments`). Each says what a design has to answer there and the UI that usually carries it. `moments add` makes your own.
+- **The map from UX to UI.** A look names the behaviour it carries (`learn --serves <topic or moment>`), at its own level, so one behaviour can look one way in every terminal and another in one project. `gusteau map` shows each behaviour with its look; `--gaps` lists moments with nothing settled, behaviours with no look, and looks with no behaviour.
+- **The brief starts with how it works,** by moment, each behaviour with what it shows as here. What was "Taste" is now "How it looks". How you like to be worked with has its own section.
+- **Flows on the design sheet.** `<Flow>` and `<Step>` (React, HTML and SwiftUI) walk through a job step by step with the real pieces, the failing step included, and take a verdict and notes like any item. `gusteau flows` reads the code for every piece something is done with and lists those no flow walks through, and what their code doesn't say: what shows when it fails, whether it can be taken back. Run `sheet init` again on an older sheet to get the helpers.
+- **`check` finds behaviour in code:** the browser's own `alert`/`confirm`/`prompt` (`ux.native-dialog`) and click handlers a keyboard can't reach (`ux.keyboard`). Once a sheet has a flow, a piece in none fails too (`flow.missing`, `flow.steps`). **Projects that passed before may have new failures.**
+- **`taste` measures behaviour on the page:** buttons that don't answer the pointer, things a keyboard can't reach, unnamed fields, sideways scrolling, layout that jumps, wrapped labels. It also holds the page to platform and type taste, not only project and global.
+- **`mine --about ux`** gathers the prompts about how things work into a folder of its own, so a database read for looks can be read again for behaviour. Prompts are marked `(ux)`, `(ui)` or both.
+- `edit <topic>` changes a topic everywhere it is kept (its side, moment, what it serves, its name). Approving an item confirms the platform and type prefs it was changed for, not only the project's and global ones.
+- MCP: `map`, `moments`, `flows`; `learn` and `edit` take `side`, `moment` and `serves`.
+
 ## 0.8.0
 
 What reading a few thousand real prompts into a taste database turned up:

@@ -11,7 +11,7 @@
 
 ---
 
-gusteau keeps your design taste in one place and hands it to whatever agent is building your UI. It sets up each new project with its own design sheet, gives the agent a short brief before it starts, and gives it a check to run until the work holds to the sheet. What you approve or correct along the way is recorded, so the next project starts from what you like.
+gusteau keeps your design taste in one place, how things should work (UX) and how they should look (UI), and hands it to whatever agent is building your app. It sets up each new project with its own design sheet, gives the agent a short brief before it starts, and gives it a check to run until the work holds to the sheet. What you approve or correct along the way is recorded, so the next project starts from what you like.
 
 It is a CLI and an MCP server, so it plugs into any harness, coding agent or assistant.
 
@@ -40,6 +40,26 @@ Or from a clone, `make` builds a single binary at `dist/gusteau`, copies it to `
 
 Global sets the limits and the project picks the values. "Spacing sits on a 4px grid" is global; "spacing is 4, 8, 12, 20, 32" belongs to the project. When they disagree, the task request wins over the project, the project over global, and global over the built-in preset. A `hard` preference can't be overridden by a softer one.
 
+## How it works, and how it looks
+
+```sh
+gusteau learn --says "A misclick can be taken back" --side ux --moment undo --topic undo.misclick --scope global
+gusteau learn --says "Undo is a bare word in the toast" --serves undo.misclick --scope type
+gusteau map
+```
+
+```
+undo: Removing, leaving, taking back: anything that could be lost.
+  p-1a2b3c  A misclick can be taken back
+      → Undo is a bare word in the toast (app)  [p-4d5e6f]
+```
+
+A preference is about how something works (`ux`), how it looks (`ui`), or how you like to be worked with (`work`). All three are kept the same way: your words, evidence, strength, four levels, promotion.
+
+A behaviour belongs to a **moment** of using the thing: always, start, find, choose, enter, act, respond, wait, empty, fail, undo, read, ask, interrupt, return. `gusteau moments wait` says what a design has to answer there and the UI that usually carries it, for when your own taste says nothing yet. `gusteau moments add <name> --is "…"` makes one of your own.
+
+A look names the behaviour it carries with `--serves` (the behaviour's topic, or a whole moment). That is the map from UX to UI. The behaviour is often the same everywhere while its look differs by type or project, so each sits at its own level: `gusteau map` shows what should happen here and what it happens in here. `map --gaps` lists moments with nothing settled, behaviours with no look, and looks whose behaviour nobody kept.
+
 ## The loop
 
 ```sh
@@ -53,9 +73,9 @@ gusteau taste index.html
 
 Each project has a kind: `product` (the default, and what any project that never declared one is), `marketing` or `terminal`. `init` reads it from the request ("a TUI", "a landing page") or takes `--kind`; `gusteau kind terminal` changes it later. The kind decides which rules bend: a terminal app drops the web rules (body size, tap targets, font families, transitions, radius, the 4px grid), and a marketing page may use more color for atmosphere without `taste` calling it loud. A rule or preference can also list its own `kinds:`.
 
-`brief` prints what an agent should read before UI work. Your taste comes first, then this project's preferences, decisions, tokens and components, then what was tried and turned down, then the rules' limits in one line. Design basics an agent already knows stay in the primers.
+`brief` prints what an agent should read before UI work. How things should work comes first, by moment, each with the look that carries it. Then how they should look, then this project's preferences, decisions, tokens and components, then what was tried and turned down, then the rules' limits in one line. Design basics an agent already knows stay in the primers.
 
-`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue, Svelte and Swift (paddings, spacings, corners and font sizes). It also reports what the design sheet leaves out: a front end with no sheet, each component, page and icon the sheet doesn't show, and items with no note. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
+`check` scans the code for values that aren't tokens: colors (hex, `rgb()`/`hsl()`, named colors, Tailwind palette classes), sizes off the scale, and literals that copy a token instead of referencing it. It reads CSS, JS/TS/JSX/TSX, QML, HTML, Vue, Svelte and Swift (paddings, spacings, corners and font sizes). It also reports what the design sheet leaves out: a front end with no sheet, each component, page and icon the sheet doesn't show, and items with no note. In behaviour it finds the browser's own `alert`, `confirm` and `prompt`, click handlers a keyboard can't reach, and, once the sheet has flows, pieces no flow walks through. Failures come out ranked by severity, with a suggested fix, and the command exits 1 until everything passes, so an agent can loop on it. A value chosen on purpose, like a brand logo's colors, is marked with a `gusteau-ignore` comment on its line (`gusteau-ignore-next-line`, `gusteau-ignore-start` … `gusteau-ignore-end` for a block, `gusteau-ignore-file` in the first lines for a whole file); the report counts the lines it skipped. Values in comments and `999px` pill radii aren't failures. It says how many files it read, and says so when a project has no code it can read. It ends by saying where each rule is checked: in code, only in `tokens.json`, on the rendered page by `taste`, or not at all. Passing `check` means the values are tokens, not that the page has taste.
 
 ```sh
 gusteau check --root ../app --tokens ../app/design/tokens.ts --limit 50
@@ -78,7 +98,7 @@ gusteau taste index.html
 gusteau taste http://localhost:3000 --width 390
 ```
 
-`check` only asks whether each value is a token, so a loud page built entirely from tokens passes it. `taste` renders the page in headless Chromium and measures what a value lint can't see: filled buttons and how many sit in the first screen, how often the accent appears, all-caps text, `!`, heavy weights, how much of the page is empty and its widest section break, text contrast against the real background, and line length.
+`check` only asks whether each value is a token, so a loud page built entirely from tokens passes it. `taste` renders the page in headless Chromium and measures what a value lint can't see: filled buttons and how many sit in the first screen, how often the accent appears, all-caps text, `!`, heavy weights, how much of the page is empty and its widest section break, text contrast against the real background, and line length. It also measures how the page behaves: buttons that don't answer the pointer, things a keyboard can't reach, fields with no name, sideways scrolling, layout that jumps while it loads, labels that wrap. It hovers and never presses anything.
 
 The limits come from your preferences, matched by their words. A preference about quiet or calm limits caps, `!`, heavy text and accent use. One about breathing room or space asks for 60% empty space and one section break at least 3× the body size. One about removing or fewer things allows one filled action and four buttons. Each finding names the preference that asked for it. The rules for one main goal, one accent, contrast and line length apply whatever your preferences say. Like `check`, it exits 1 until the page passes.
 
@@ -130,6 +150,14 @@ The review handler is web-standard and uses `node:fs` only, so it runs under Bun
 - **Icons:** the app's own, those from icon libraries (lucide, heroicons, react-icons, tabler, phosphor, radix), and SF Symbols.
 
 Each one comes out with the level it likely sits at, marked shown or not. A piece that draws nothing (a provider, analytics) goes on a `gusteau-sheet-skip:` line in the sheet, with why. The skill runs it until it lists nothing, and `check` fails until then. Every file in the sheet's own folder counts as the sheet, and `check` leaves the sheet's sample values alone.
+
+### Flows: the sheet's UX side
+
+```sh
+gusteau flows             # every piece something is done with, and which no flow walks through
+```
+
+Pieces alone don't show how an app works, so the sheet ends with **flows**: one item per job ("Renaming a chat"), as a strip of steps from the first thing done to the last. Each step is the real components in the state they are in then, with what the person does and what follows, and the step where it goes wrong. You give a flow a verdict and notes like any other item. `gusteau flows` reads the code for forms, removals and things that load, lists the ones in no flow, and asks what their code doesn't say: what shows when it fails, whether it can be taken back. A piece not worth one goes on a `gusteau-flow-skip:` line, with why. A sheet made before 0.9 gets the helpers by running `sheet init` again.
 
 ```sh
 gusteau review
@@ -191,6 +219,7 @@ Taste moves up by evidence. Two projects of one type agreeing makes it that type
 gusteau projects                    # every project gusteau keeps taste for
 gusteau like atlas                  # everything about how atlas looks
 gusteau like atlas:desktop --only tokens,prefs
+gusteau like atlas --only ux        # how atlas works, each behaviour with its look
 gusteau like atlas --keep           # this project draws on atlas: it rides in every brief here
 gusteau init "a reader for long articles" --like atlas
 ```
@@ -202,10 +231,11 @@ gusteau init "a reader for long articles" --like atlas
 ```sh
 gusteau mine              # every prompt you wrote to a coding agent, by project, in ~/.gusteau/mine/
 gusteau mine --new        # only what was said since the last run
+gusteau mine --about ux   # only how things work, in a folder of its own
 gusteau mine --me Sam     # your name: a prompt that speaks of you by name was written by another agent
 ```
 
-Coding agents keep a transcript of every session on your machine. `mine` reads your own prompts out of them (never the agent's replies or tool output), takes off what the harness wrapped around them, names the project each was said in, and keeps the ones about look and feel with the short replies around them, where corrections live. An agent's notes to itself (a handoff after a compaction) are left out, and a prompt another agent wrote on your behalf is marked `(relayed)`, so it counts only where it quotes you. It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini CLI and ruri. Nothing leaves the machine.
+Coding agents keep a transcript of every session on your machine. `mine` reads your own prompts out of them (never the agent's replies or tool output), takes off what the harness wrapped around them, names the project each was said in, and keeps the ones about how things look or work (marked `(ui)`, `(ux)` or both) with the short replies around them, where corrections live. An agent's notes to itself (a handoff after a compaction) are left out, and a prompt another agent wrote on your behalf is marked `(relayed)`, so it counts only where it quotes you. It reads Claude Code (every `~/.claude*` folder), Codex, Grok, OpenCode, Gemini CLI and ruri. Nothing leaves the machine.
 
 The skill then has the agent read each project's file and record what it shows, one pref per idea, each with your quote and the day you said it (`learn --project <name> --quote "…" --at 2026-03-02`). Taste for a project gusteau isn't set up in yet is kept in gusteau's home and moves into the project when it is. A taste database built this way starts with what you have said for years, weighed the same way as what you say tomorrow.
 
@@ -253,7 +283,7 @@ Or run it as an MCP server over stdio:
 { "mcpServers": { "gusteau": { "command": "gusteau", "args": ["mcp"] } } }
 ```
 
-The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `types`, `type_set`, `projects`, `like`, `mine`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `replace`, `edit`, `forget`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
+The MCP tools are `brief`, `check`, `taste`, `export`, `init`, `types`, `type_set`, `projects`, `map`, `moments`, `flows`, `like`, `mine`, `platform_add`, `platform_list`, `sheet_init`, `sheet_audit`, `review`, `review_show`, `review_reply`, `learn`, `replace`, `edit`, `forget`, `reject`, `prefs`, `promote`, `demote`, `ref_lookup`, `ref_template`, `ref_save` and `primer`. Tools that work in a project also take `platform`. The skill uses the CLI. Registering the server for every project (`claude mcp add -s user gusteau -- gusteau mcp`) is optional, and puts its tools in every session.
 
 ## Absence over prohibition
 

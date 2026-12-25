@@ -1,13 +1,15 @@
 ---
 name: gusteau
-description: "Use whenever building or changing any front end (a page, a screen, a component, styles, a UI of any stack), whenever the user asks for a design system, tokens, a style guide, a consistency audit, \"the design sheet\" or \"/gusteau\" on an app (including one already built without a sheet), and whenever they give feedback on how something looks. Read it BEFORE writing UI code. Drives the gusteau loop: the user's taste brief first, build to the project's tokens, keep a design sheet of every piece the app has (real components, atomic levels, a note, a verdict and a thread per item; an existing app gets a full inventory first), answer the user's notes on it, and turn what they say into their taste, per project and across projects."
+description: "Use whenever building or changing any front end (a page, a screen, a component, styles, a UI of any stack), whenever the user asks for a design system, tokens, a style guide, a consistency audit, \"the design sheet\" or \"/gusteau\" on an app (including one already built without a sheet), and whenever they give feedback on how something looks or how it works (what happens on a click, what it asks, loading, errors, undo, where things are, \"UX\"). Read it BEFORE writing UI code. Drives the gusteau loop: the user's taste brief first, build to the project's tokens, keep a design sheet of every piece the app has (real components, atomic levels, a note, a verdict and a thread per item; an existing app gets a full inventory first), show how the app works as flows, answer the user's notes on it, and turn what they say into their taste, in UX and UI, per project and across projects."
 ---
 
 # gusteau
 
-gusteau keeps the user's design taste and hands it to you. Every front end gets
+gusteau keeps the user's design taste and hands it to you: how things should
+work (UX), how they should look (UI), and which look carries which behaviour.
+Every front end gets
 a **design sheet**: one page that shows everything the UI is made of, from its
-tokens to its pages. Each item is the real component, drawn by the real
+tokens to its pages, and how it works, job by job. Each item is the real component, drawn by the real
 stylesheet, with sample data. The user gives each item a verdict ("Looks right",
 "Change it", "Discuss") and notes. You answer those notes and act on them.
 Every note is also evidence of the user's taste. You record that taste in their
@@ -46,7 +48,10 @@ Run `review` first. Notes the user left while no session was open are waiting
 there, and handling them is part of this session (step 5). Read the whole
 brief, and build to it so the user doesn't have to correct the result:
 
-- **Taste** is the user's taste everywhere.
+- **How it works** is what they want to happen, by moment (waiting, failing,
+  undoing…). "shows as" under a behaviour is the look that carries it here. It
+  ends with the moments nothing is settled for.
+- **How it looks** is their taste in looks everywhere.
 - **For every <type>** is their taste for this type of thing: a website, an
   app, a harness. The types are their own (`gusteau types`).
 - **This project** holds what this project settled.
@@ -115,7 +120,15 @@ targets. Work on one platform at a time, with its own brief and sheet. Taste
 said on one platform is recorded for that platform. When two platforms agree,
 gusteau makes it the product's taste, and `learn` says so; tell the user.
 
-## 2. Build to the tokens
+## 2. Settle how it works, then build to the tokens
+
+Behaviour comes first. For each thing the change lets someone do, name the
+moments it goes through (a form: enter, respond, wait, fail), and take each
+from the brief's **How it works**. Where nothing is settled,
+`gusteau moments <name>` has what a design must answer and the UI that usually
+carries it; say in your reply which ones you answered yourself.
+`gusteau map` has the whole mapping. Read `references/ux.md` before your first
+time.
 
 - Export the tokens into the app (`gusteau export --out <styles>/tokens.css`,
   or `--format ts`), or keep the project's own token source (a `:root` block, a
@@ -204,11 +217,16 @@ whether to continue.
    skip line with why: `// gusteau-sheet-skip: Telemetry, JsonLd — they draw nothing`.
    If the audit says a name the sheet declares hides the app's, import the
    app's under another name.
-7. **Look at all of it.** Open the sheet and go level by level with small
+7. **Then how it works.** `gusteau flows` lists every piece something is done
+   with (a form, a removal, something that loads). Walk through each in a
+   `<Flow>`, a step at a time, the failing step too, until it lists none.
+   `references/ux.md` has the helpers and what to do with what the code
+   doesn't say.
+8. **Look at all of it.** Open the sheet and go level by level with small
    screenshots, and read the console (`web_logs`). An item that is empty,
    throws, or draws differently from the app isn't done.
-8. **Report** the counts ("53 components, 2 pages, 101 icons, all on the
-   sheet"), what you skipped and why, and what sample data you invented. On a
+9. **Report** the counts ("53 components, 2 pages, 101 icons, 9 flows, all on
+   the sheet"), what you skipped and why, and what sample data you invented. On a
    big app, commit level by level.
 
 With platforms, run the pass on each platform's own sheet
@@ -220,20 +238,22 @@ With platforms, run the pass on each platform's own sheet
   across renames, so the threads stay attached.
 - A UI change and its sheet change go in the same commit. `gusteau check`
   fails while the sheet misses a piece, an item has no note, or a front end
-  has no sheet.
+  has no sheet, and, once it has a flow, while a piece something is done with
+  is in none.
 
 Details, the helpers and each stack's wiring are in `references/sheet.md`.
 
 ## 4. Check and taste
 
 ```sh
-gusteau check                 # values that aren't tokens, and pieces the sheet doesn't show
-gusteau taste <page or url>   # the rendered page measured against the user's prefs
+gusteau check                 # values that aren't tokens, what a keyboard can't reach, pieces and flows the sheet doesn't show
+gusteau taste <page or url>   # the rendered page measured against the user's prefs: how it looks, and how it answers
 ```
 
 Fix the top item and run again until each passes. A value chosen on purpose
 (a brand logo's colors) gets a `gusteau-ignore` comment. Then look at the
-sheet and the changed pages yourself, using small screenshots.
+sheet and the changed pages yourself, using small screenshots, and do what
+you changed once: press it, with the keyboard too, and make it fail.
 
 ## 5. Answer the review, and learn from it
 
@@ -263,6 +283,10 @@ back, `myc restore <slug>`. Notes are marked `[praise]` (thanks, nothing to do) 
      ```
      `learn` prints similar prefs already kept. When one says the same thing,
      add evidence to it with `--supports <id>` instead of making a new one.
+   - **How it works, or how it looks.** "don't make me confirm that" is how it
+     works: `--side ux --moment <moment>` with a topic. "make the undo a bare
+     word in the toast" is the look that carries it: `--serves <that topic>`. A
+     note with both is two prefs, joined that way.
    - **Changes of mind.** Going the other way on a kept pref is
      `--against <id>`. Replacing one is `--says "…" --replaces <id>`: **always**
      pass it when the new taste contradicts one already kept (green → muted, a
