@@ -9,7 +9,7 @@ import { taste } from "./core/taste";
 import { loadTokens } from "./core/tokens";
 import { initProject } from "./core/init";
 import { KINDS } from "./core/kind";
-import { demote, editPref, editTopic, effectivePrefs, forgetPref, isActive, loadPrefs, observe, promote, replacePref } from "./core/prefs";
+import { demote, editPref, editTopic, effectivePrefs, forgetPref, isActive, loadPrefs, looksElsewhere, observe, promote, replacePref } from "./core/prefs";
 import { formatInbox, inbox, reply, showItem } from "./core/review";
 import { initSheet, STACKS } from "./core/sheet";
 import { addPlatform } from "./core/platform";
@@ -58,8 +58,8 @@ export function server(): McpServer {
     async () => text(JSON.stringify(listProjects(), null, 2)));
   s.registerTool("like", { description: "Another of the user's projects' whole taste, by name (`atlas`, or one platform: `atlas:desktop`): what it is, its tokens, what the user said of it, what they turned down, and where its code and design sheet are. Use when the user says \"like <project>\". `keep` puts it in this project's brief from now on.", inputSchema: { root, platform, ref: z.string(), only: z.array(z.enum(PARTS)).optional(), keep: z.boolean().optional() } },
     async (a) => { try { if (a.keep) keepLike(a.ref, at(a)); return text(tasteOf(a.ref, a.only) ?? `no project "${a.ref}"; known: ${listProjects().map((p) => p.name).join(", ")}`); } catch (e) { return text((e as Error).message); } });
-  s.registerTool("map", { description: "How things should work here, by moment, each behaviour with the look that carries it in this project: what the user wants to happen, and what kind of UI it happens in. `gaps`: moments nothing is settled for, behaviours with no look kept yet, and looks for a behaviour nothing keeps.", inputSchema: { root, platform, project } },
-    async (a) => { const held = Object.values(effectivePrefs(kept(a))).flat(); return text(mapJson(uxMap(held), held)); });
+  s.registerTool("map", { description: "How things should work here, by moment, each behaviour with the look that carries it in this project: what the user wants to happen, and what kind of UI it happens in. `gaps`: moments nothing is settled for, behaviours with no look kept yet, and looks for a behaviour nothing keeps. `elsewhere`: for a behaviour with no look here, the looks the user's other projects have for it.", inputSchema: { root, platform, project } },
+    async (a) => { const held = Object.values(effectivePrefs(kept(a))).flat(); const map = uxMap(held); return text(mapJson(map, held, looksElsewhere(map, kept(a)))); });
   s.registerTool("moments", { description: "The moments of using a thing (starting, finding, waiting, failing, undoing…). With a name: what a design has to answer there, and the UI that usually carries it, for where the user's own taste says nothing. With `is`, adds a moment of the user's own.", inputSchema: { name: z.string().optional(), is: z.string().optional() } },
     async (a) => { try { if (a.name && a.is) return text(formatMoment(saveMoment({ name: a.name, is: a.is }))); const m = momentNamed(a.name); return text(a.name ? (m ? formatMoment(m) : `no moment "${a.name}": ${loadMoments().map((x) => x.name).join(", ")}`) : loadMoments().map((x) => `${x.name}: ${x.is}`).join("\n")); } catch (e) { return text((e as Error).message); } });
   s.registerTool("flows", { description: "How the front end works, read from its code: every piece something is done with (a form, a removal, something that loads), which of them no flow on the design sheet walks through yet, and what their code doesn't say (what shows when it fails, whether it can be taken back).", inputSchema: { root, platform } },

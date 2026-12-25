@@ -70,9 +70,13 @@ export const uxGaps = (map: MomentTaste[], prefs: Pref[] = []) => ({
   unshown: map.flatMap((m) => m.rows.filter((r) => !r.ui.length).map((r) => r.ux)),
 });
 
-/** `gusteau map`: behaviour to look, as a reader wants it. */
-export function formatMap(map: MomentTaste[], opts: { gaps?: boolean; prefs?: Pref[] } = {}): string {
+/** A look another project or type has for a behaviour, and whose it is. */
+export type Elsewhere = { of: string; ui: Pref };
+
+/** `gusteau map`: behaviour to look, as a reader wants it. `elsewhere`: looks kept in other projects, by behaviour id. */
+export function formatMap(map: MomentTaste[], opts: { gaps?: boolean; prefs?: Pref[]; elsewhere?: Record<string, Elsewhere[]> } = {}): string {
   const at = (p: Pref) => (p.scope === "global" ? "" : ` (${p.scope === "type" ? p.type : p.scope})`);
+  const others = (p: Pref) => (opts.elsewhere?.[p.id] ?? []).map((e) => `      → none kept here; ${e.of}: ${e.ui.says}  [${e.ui.id}]`);
   const out: string[] = [];
   const gaps = uxGaps(map, opts.prefs);
   if (!opts.gaps)
@@ -80,21 +84,21 @@ export function formatMap(map: MomentTaste[], opts: { gaps?: boolean; prefs?: Pr
       out.push(`${m.moment.name}: ${m.moment.is}`);
       for (const r of m.rows) {
         out.push(`  ${r.ux.id}  ${r.ux.says}${at(r.ux)}`);
-        out.push(...(r.ui.length ? r.ui.map((p) => `      → ${p.says}${at(p)}  [${p.id}]`) : ["      → no look kept for it yet"]));
+        out.push(...(r.ui.length ? r.ui.map((p) => `      → ${p.says}${at(p)}  [${p.id}]`) : others(r.ux).length ? others(r.ux) : ["      → no look kept for it yet"]));
       }
       for (const p of m.ui) out.push(`  → ${p.says}${at(p)}  [${p.id}]`);
       out.push("");
     }
-  else if (gaps.unshown.length) out.push("behaviours with no look kept for them:", ...gaps.unshown.map((p) => `  ${p.id}  ${p.says}${at(p)}`), "");
+  else if (gaps.unshown.length) out.push("behaviours with no look kept for them:", ...gaps.unshown.flatMap((p) => [`  ${p.id}  ${p.says}${at(p)}`, ...others(p)]), "");
   if (gaps.adrift.length) out.push("looks for a behaviour nothing keeps (learn it with --side ux --topic, or put the look right with gusteau edit --serves):", ...gaps.adrift.map((g) => `  ${g.ui.id}  ${g.ui.says}${at(g.ui)}  for ${g.to}`), "");
   if (gaps.moments.length) out.push(`nothing settled for: ${gaps.moments.map((m) => m.name).join(", ")}  (gusteau moments <name>: what each has to answer, and the usual UI)`);
   return out.join("\n").trimEnd();
 }
 
 /** The map for a program: the moments that hold something, and what is missing. */
-export function mapJson(map: MomentTaste[], prefs: Pref[]): string {
+export function mapJson(map: MomentTaste[], prefs: Pref[], elsewhere: Record<string, Elsewhere[]> = {}): string {
   const gaps = uxGaps(map, prefs);
-  return JSON.stringify({ moments: map.filter((m) => m.rows.length || m.ui.length), gaps: { moments: gaps.moments.map((m) => m.name), unshown: gaps.unshown.map((p) => p.id), adrift: gaps.adrift.map((g) => ({ id: g.ui.id, serves: g.to })) } }, null, 2);
+  return JSON.stringify({ moments: map.filter((m) => m.rows.length || m.ui.length), gaps: { moments: gaps.moments.map((m) => m.name), unshown: gaps.unshown.map((p) => p.id), adrift: gaps.adrift.map((g) => ({ id: g.ui.id, serves: g.to })) }, elsewhere: Object.fromEntries(Object.entries(elsewhere).map(([id, es]) => [id, es.map((e) => ({ of: e.of, id: e.ui.id, says: e.ui.says }))])) }, null, 2);
 }
 
 /** A moment, whole: what it is, what a design has to answer there, and the UI that usually carries it. */

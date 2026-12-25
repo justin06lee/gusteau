@@ -58,7 +58,7 @@ A preference is about how something works (`ux`), how it looks (`ui`), or how yo
 
 A behaviour belongs to a **moment** of using the thing: always, start, find, choose, enter, act, respond, wait, empty, fail, undo, read, ask, interrupt, return. `gusteau moments wait` says what a design has to answer there and the UI that usually carries it, for when your own taste says nothing yet. `gusteau moments add <name> --is "…"` makes one of your own.
 
-A look names the behaviour it carries with `--serves` (the behaviour's topic, or a whole moment). That is the map from UX to UI. The behaviour is often the same everywhere while its look differs by type or project, so each sits at its own level: `gusteau map` shows what should happen here and what it happens in here. `map --gaps` lists moments with nothing settled, behaviours with no look, and looks whose behaviour nobody kept.
+A look names the behaviour it carries with `--serves` (the behaviour's topic, or a whole moment). That is the map from UX to UI. The behaviour is often the same everywhere while its look differs by type or project, so each sits at its own level: `gusteau map` shows what should happen here and what it happens in here. For a behaviour with no look here, it shows how your other projects carry it. `map --gaps` lists moments with nothing settled, behaviours with no look, and looks whose behaviour nobody kept.
 
 ## The loop
 

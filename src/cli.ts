@@ -8,7 +8,7 @@ import { check, type Report } from "./core/check";
 import { initProject } from "./core/init";
 import { KINDS, loadKind, saveKind, type Kind } from "./core/kind";
 import { addRejection, effectiveRejections, forgetRejection, loadRejections } from "./core/rejections";
-import { demote, editPref, editTopic, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, effectivePrefs, observe, promote, replacePref, support, type Edit, type Pref, type Scope, type Strength } from "./core/prefs";
+import { demote, editPref, editTopic, forgetPref, globalCandidates, isActive, learnFromProject, loadPrefs, looksElsewhere, effectivePrefs, observe, promote, replacePref, support, type Edit, type Pref, type Scope, type Strength } from "./core/prefs";
 import { existsSync as there } from "node:fs";
 import { resolve as abs, join as joined } from "node:path";
 import { FORMS, findProject, platformOf, platformRoots, projectByName, pruneProjects, register, resolveRoot, reviewPath, tasteRoot, type Form } from "./core/project";
@@ -325,8 +325,9 @@ switch (cmd) {
       map = m ? map.filter((x) => x.moment.name === m.name) : map.map((x) => ({ ...x, rows: x.rows.filter((r) => r.ux.topic === args[0] || r.ux.id === args[0]), ui: [] })).filter((x) => x.rows.length);
       if (!map.length) fail(`no moment or behaviour "${args[0]}": gusteau map lists them`);
     }
-    if (o.json) { console.log(mapJson(map, held)); break; }
-    console.log(formatMap(map, { gaps: o.gaps && !args[0], prefs: args[0] ? [] : held }) || "every moment has taste, and every behaviour a look");
+    const elsewhere = looksElsewhere(map, root);
+    if (o.json) { console.log(mapJson(map, held, elsewhere)); break; }
+    console.log(formatMap(map, { gaps: o.gaps && !args[0], prefs: args[0] ? [] : held, elsewhere }) || "every moment has taste, and every behaviour a look");
     break;
   }
   case "moments": {

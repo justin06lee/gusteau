@@ -55,7 +55,8 @@ For each thing the change lets someone do:
 2. For each, read the brief's **How it works**. A behaviour with "shows as"
    under it is settled: build that.
 3. A behaviour with no look: keep the behaviour, and draw it with pieces the
-   app already has. When the user approves it, record the look with
+   app already has. `gusteau map` shows how the user's other projects carry it
+   ("none kept here; atlas: …"): a lead, not a rule for this one. When the user approves it, record the look with
    `--serves`.
 4. A moment with nothing settled: answer its questions
    (`gusteau moments <name>`) with the usual UI. Say in your reply which ones

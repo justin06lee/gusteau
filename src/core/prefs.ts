@@ -6,7 +6,7 @@ import { addRejection, type Rejection } from "./rejections";
 import { globalHome, projectDir, readJson, readText, readYaml, shortId, slugify, writeYaml } from "./store";
 import { typeDir, typeOf } from "./types";
 import { loadMoments, momentNamed } from "./moments";
-import { sideOf, SIDES, type Side } from "./ux";
+import { sideOf, SIDES, type Elsewhere, type MomentTaste, type Side } from "./ux";
 
 export type Strength = "hard" | "strong" | "lean";
 /**
@@ -315,6 +315,24 @@ export const everywhere = (root: string): [Scope, string | undefined, string | u
   ...tastedTypes().map((t) => ["type", undefined, t] as [Scope, undefined, string]),
   ...[...new Set([...knownProjects().map((k) => k.root), productRoot(root)])].flatMap((k) => [["project", k, undefined], ...platformRoots(k).map((p) => ["platform", p.root, undefined])] as [Scope, string, undefined][]),
 ] as [Scope, string | undefined, string | undefined][]).filter((x, i, all) => all.findIndex((y) => path(...y) === path(...x)) === i);
+
+/**
+ * For behaviours with no look here: the looks kept for them in the user's other projects and types, by behaviour id.
+ * Not taste for this project, but how the user has had the same thing shown before.
+ */
+export function looksElsewhere(map: MomentTaste[], root = process.cwd()): Record<string, Elsewhere[]> {
+  const bare = map.flatMap((m) => m.rows).filter((r) => !r.ui.length && r.ux.topic).map((r) => r.ux);
+  const out: Record<string, Elsewhere[]> = {};
+  if (!bare.length) return out;
+  for (const [scope, at, type] of everywhere(root))
+    for (const ui of loadPrefs(scope, at, type).filter((p) => isActive(p) && p.serves?.length))
+      for (const x of bare.filter((x) => ui.serves!.includes(x.topic!))) {
+        const list = (out[x.id] ??= []);
+        const of = type ? `every ${type}` : at ? projectName(productRoot(at)) + (scope === "platform" ? `:${platformOf(at)}` : "") : "everywhere";
+        if (!list.some((e) => e.ui.says === ui.says)) list.push({ of, ui });
+      }
+  return out;
+}
 function renameServed(from: string, to: string, root: string) {
   for (const [scope, at, type] of everywhere(root)) {
     const all = loadPrefs(scope, at, type);

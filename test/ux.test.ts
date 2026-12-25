@@ -10,14 +10,14 @@ import { initProject } from "../src/core/init";
 import { tasteOf } from "../src/core/like";
 import { designScore, mine, uxScore } from "../src/core/mine";
 import { loadMoments, momentNamed, saveMoment } from "../src/core/moments";
-import { editPref, editTopic, effectivePrefs, loadPrefs, observe, type Pref } from "../src/core/prefs";
+import { looksElsewhere, editPref, editTopic, effectivePrefs, loadPrefs, observe, type Pref } from "../src/core/prefs";
 import { findProject, loadProject, projectByName, tasteRoot } from "../src/core/project";
 import { addPlatform } from "../src/core/platform";
 import { inbox, reply } from "../src/core/review";
 import { initSheet, sheetTemplate } from "../src/core/sheet";
 import { taste } from "../src/core/taste";
 import { saveType } from "../src/core/types";
-import { momentOf, sideOf, uxGaps, uxMap } from "../src/core/ux";
+import { formatMap, momentOf, sideOf, uxGaps, uxMap } from "../src/core/ux";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "gusteau-"));
 const put = (root: string, files: Record<string, string>) => {
@@ -90,6 +90,18 @@ describe("the map: one behaviour, and the look that carries it", () => {
     const lost = observe({ says: "It folds away", serves: ["respond.gone"] }, app).pref;
     const held = Object.values(effectivePrefs(app)).flat();
     expect(uxGaps(uxMap(held), held).adrift.map((g) => [g.ui.id, g.to])).toEqual([[lost.id, "respond.gone"]]);
+  });
+
+  test("a behaviour with no look here shows how the user's other projects carry it", () => {
+    const app = project("atlas", "app"), other = project("quill", "app"), tui = project("ferry", "terminal");
+    const say = observe({ says: "Loading shows how far along it is", scope: "global", side: "ux", topic: "wait.progress" }, app).pref;
+    const bar = observe({ says: "A line fills along the input's edge", serves: ["wait.progress"] }, other).pref;
+    observe({ says: "A percentage in the status line", scope: "type", serves: ["wait.progress"] }, tui);
+    const map = mapOf(app), elsewhere = looksElsewhere(map, app);
+    expect(elsewhere[say.id]!.map((e) => [e.of, e.ui.says])).toEqual([["every terminal", "A percentage in the status line"], ["quill", "A line fills along the input's edge"]]);
+    expect(formatMap(map, { elsewhere })).toContain(`→ none kept here; quill: A line fills along the input's edge  [${bar.id}]`);
+    // where the look is kept, nothing is borrowed
+    expect(looksElsewhere(mapOf(other), other)).toEqual({});
   });
 
   test("the brief says how it works first, by moment, each with its look, and the look isn't said twice", () => {
