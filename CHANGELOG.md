@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- `learn` no longer warns `may conflict` about prefs that only share filler words ("thing", "works", "nothing else"): sharing those is not sharing a subject.
+
 ## 0.9.0
 
 gusteau kept how things look. Now it keeps how they work the same way, and which look carries which behaviour.

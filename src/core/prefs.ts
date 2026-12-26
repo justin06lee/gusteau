@@ -227,13 +227,16 @@ export function similarPrefs(p: About & { type?: string }, root?: string): Pref[
     .slice(0, 5);
 }
 
+/** Words almost any pref can hold without being about them: sharing these is not sharing a subject. */
+const FILLER = new Set("thing work show nothing anything everything something else every always never only same whole user person people project screen page app one two first new real actual place moment time way open opens built come need take want without instead behind around inside under over itself own where when while already there here still ever anywhere everywhere".split(" "));
+
 /**
  * Active prefs in the same scope a new one likely contradicts: the same topic, or the same subject (two or more
- * content words in common, a fifth of the shorter one's). Those are the ones a change of mind should have named with `replaces`.
+ * content words in common, a fifth of the shorter one's; filler such as "thing" or "shows" is no subject). Those are the ones a change of mind should have named with `replaces`.
  */
 export function conflictingPrefs(p: About & Pick<Pref, "scope"> & { type?: string }, root?: string): Pref[] {
   const moments = loadMoments(), side = sideOf(p, moments).side;
-  const stems = (s: string) => new Set([...words(s)].map((w) => w.replace(/s$/, "")));
+  const stems = (s: string) => new Set([...words(s)].map((w) => w.replace(/s$/, "")).filter((w) => !FILLER.has(w)));
   const mine = stems(p.says);
   const shared = (x: Pref) => [...stems(x.says)].filter((w) => mine.has(w)).length;
   return loadPrefs(p.scope, root, p.type).filter((x) => isActive(x) && x.id !== p.id && x.overrides !== p.id && !linked(x, p) && sideOf(x, moments).side === side

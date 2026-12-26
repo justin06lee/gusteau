@@ -80,6 +80,13 @@ describe("taste learning", () => {
     expect(observe({ says: "Accept and reject are muted", replaces: o3.id }, c).conflicts).toEqual([]);
   });
 
+  test("sharing only filler words is no conflict", () => {
+    const a = project("alpha");
+    observe({ says: "It works the moment it's there: nothing else to install, no address to type, no account to set up first" }, a);
+    observe({ says: "Loading shows how far along it is" }, a);
+    expect(observe({ says: "Slow work never freezes the page: the one thing loading shows it, and everything else still works" }, a).conflicts).toEqual([]);
+  });
+
   test("replacePref retires a kept pref for a newer kept one after the fact", () => {
     const a = project("alpha");
     const old = observe({ says: "Accept is green and reject is red, always" }, a).pref;
